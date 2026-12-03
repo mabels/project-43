@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'simple.dart';
@@ -9,6 +9,7 @@ part of 'simple.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -25,16 +26,21 @@ $AgentRequestCopyWith<AgentRequest> get copyWith => _$AgentRequestCopyWithImpl<A
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest&&(identical(other.requestId, requestId) || other.requestId == requestId));
+  final _this = this as AgentRequest;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest&&(identical(other.requestId, _this.requestId) || other.requestId == _this.requestId));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,requestId);
+int get hashCode {
+  final _this = this as AgentRequest;
+  return Object.hash(runtimeType,_this.requestId);
+}
 
 @override
 String toString() {
-  return 'AgentRequest(requestId: $requestId)';
+  final _this = this as AgentRequest;
+  return 'AgentRequest(requestId: ${_this.requestId})';
 }
 
 
@@ -221,16 +227,18 @@ $AgentRequest_ListKeysCopyWith<AgentRequest_ListKeys> get copyWith => _$AgentReq
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest_ListKeys&&(identical(other.requestId, requestId) || other.requestId == requestId));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest_ListKeys&&(identical(other.requestId, requestId) || other.requestId == requestId));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,requestId);
+int get hashCode {
+    return Object.hash(runtimeType,requestId);
+}
 
 @override
 String toString() {
-  return 'AgentRequest.listKeys(requestId: $requestId)';
+    return 'AgentRequest.listKeys(requestId: $requestId)';
 }
 
 
@@ -272,7 +280,7 @@ as String,
 
 
 class AgentRequest_Sign extends AgentRequest {
-  const AgentRequest_Sign({required this.requestId, required this.fingerprint, required this.description, required this.deviceLabel, required this.deviceId, required final  Map<String, String> meta}): _meta = meta,super._();
+  const AgentRequest_Sign({required this.requestId, required this.fingerprint, required this.description, required this.deviceLabel, required this.deviceId, required  Map<String, String> meta}): _meta = meta,super._();
   
 
 @override final  String requestId;
@@ -302,16 +310,18 @@ $AgentRequest_SignCopyWith<AgentRequest_Sign> get copyWith => _$AgentRequest_Sig
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest_Sign&&(identical(other.requestId, requestId) || other.requestId == requestId)&&(identical(other.fingerprint, fingerprint) || other.fingerprint == fingerprint)&&(identical(other.description, description) || other.description == description)&&(identical(other.deviceLabel, deviceLabel) || other.deviceLabel == deviceLabel)&&(identical(other.deviceId, deviceId) || other.deviceId == deviceId)&&const DeepCollectionEquality().equals(other._meta, _meta));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest_Sign&&(identical(other.requestId, requestId) || other.requestId == requestId)&&(identical(other.fingerprint, fingerprint) || other.fingerprint == fingerprint)&&(identical(other.description, description) || other.description == description)&&(identical(other.deviceLabel, deviceLabel) || other.deviceLabel == deviceLabel)&&(identical(other.deviceId, deviceId) || other.deviceId == deviceId)&&const DeepCollectionEquality().equals(other.meta, _meta));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,requestId,fingerprint,description,deviceLabel,deviceId,const DeepCollectionEquality().hash(_meta));
+int get hashCode {
+    return Object.hash(runtimeType,requestId,fingerprint,description,deviceLabel,deviceId,const DeepCollectionEquality().hash(_meta));
+}
 
 @override
 String toString() {
-  return 'AgentRequest.sign(requestId: $requestId, fingerprint: $fingerprint, description: $description, deviceLabel: $deviceLabel, deviceId: $deviceId, meta: $meta)';
+    return 'AgentRequest.sign(requestId: $requestId, fingerprint: $fingerprint, description: $description, deviceLabel: $deviceLabel, deviceId: $deviceId, meta: $meta)';
 }
 
 
@@ -363,7 +373,7 @@ mixin _$AppMessage {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage);
 }
 
 
@@ -372,7 +382,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'AppMessage()';
+    return 'AppMessage()';
 }
 
 
@@ -539,16 +549,18 @@ $AppMessage_AgentEventCopyWith<AppMessage_AgentEvent> get copyWith => _$AppMessa
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_AgentEvent&&(identical(other.event, event) || other.event == event));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_AgentEvent&&(identical(other.event, event) || other.event == event));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,event);
+int get hashCode {
+    return Object.hash(runtimeType,event);
+}
 
 @override
 String toString() {
-  return 'AppMessage.agentEvent(event: $event)';
+    return 'AppMessage.agentEvent(event: $event)';
 }
 
 
@@ -614,16 +626,18 @@ $AppMessage_BusEventCopyWith<AppMessage_BusEvent> get copyWith => _$AppMessage_B
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_BusEvent&&(identical(other.event, event) || other.event == event));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_BusEvent&&(identical(other.event, event) || other.event == event));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,event);
+int get hashCode {
+    return Object.hash(runtimeType,event);
+}
 
 @override
 String toString() {
-  return 'AppMessage.busEvent(event: $event)';
+    return 'AppMessage.busEvent(event: $event)';
 }
 
 
@@ -675,7 +689,7 @@ class AppMessage_SessionLockRequired extends AppMessage {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_SessionLockRequired);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_SessionLockRequired);
 }
 
 
@@ -684,7 +698,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'AppMessage.sessionLockRequired()';
+    return 'AppMessage.sessionLockRequired()';
 }
 
 
@@ -702,7 +716,7 @@ mixin _$MxVerifyEvent {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent);
 }
 
 
@@ -711,7 +725,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'MxVerifyEvent()';
+    return 'MxVerifyEvent()';
 }
 
 
@@ -885,7 +899,7 @@ class MxVerifyEvent_Waiting extends MxVerifyEvent {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Waiting);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Waiting);
 }
 
 
@@ -894,7 +908,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'MxVerifyEvent.waiting()';
+    return 'MxVerifyEvent.waiting()';
 }
 
 
@@ -917,7 +931,7 @@ class MxVerifyEvent_RequestReceived extends MxVerifyEvent {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_RequestReceived);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_RequestReceived);
 }
 
 
@@ -926,7 +940,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'MxVerifyEvent.requestReceived()';
+    return 'MxVerifyEvent.requestReceived()';
 }
 
 
@@ -939,7 +953,7 @@ String toString() {
 
 
 class MxVerifyEvent_Emojis extends MxVerifyEvent {
-  const MxVerifyEvent_Emojis({required final  List<MxEmojiInfo> emojis}): _emojis = emojis,super._();
+  const MxVerifyEvent_Emojis({required  List<MxEmojiInfo> emojis}): _emojis = emojis,super._();
   
 
  final  List<MxEmojiInfo> _emojis;
@@ -960,16 +974,18 @@ $MxVerifyEvent_EmojisCopyWith<MxVerifyEvent_Emojis> get copyWith => _$MxVerifyEv
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Emojis&&const DeepCollectionEquality().equals(other._emojis, _emojis));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Emojis&&const DeepCollectionEquality().equals(other.emojis, _emojis));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_emojis));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_emojis));
+}
 
 @override
 String toString() {
-  return 'MxVerifyEvent.emojis(emojis: $emojis)';
+    return 'MxVerifyEvent.emojis(emojis: $emojis)';
 }
 
 
@@ -1021,7 +1037,7 @@ class MxVerifyEvent_Done extends MxVerifyEvent {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Done);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Done);
 }
 
 
@@ -1030,7 +1046,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'MxVerifyEvent.done()';
+    return 'MxVerifyEvent.done()';
 }
 
 
@@ -1058,16 +1074,18 @@ $MxVerifyEvent_CancelledCopyWith<MxVerifyEvent_Cancelled> get copyWith => _$MxVe
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Cancelled&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MxVerifyEvent_Cancelled&&(identical(other.reason, reason) || other.reason == reason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,reason);
+int get hashCode {
+    return Object.hash(runtimeType,reason);
+}
 
 @override
 String toString() {
-  return 'MxVerifyEvent.cancelled(reason: $reason)';
+    return 'MxVerifyEvent.cancelled(reason: $reason)';
 }
 
 

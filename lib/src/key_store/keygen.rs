@@ -25,7 +25,7 @@ pub fn generate(uid: &str, algo: &str, passphrase: Option<&str>) -> Result<Signe
     let (primary_type, enc_type, auth_type) = match algo {
         "ed25519" => (
             KeyType::Ed25519Legacy,
-            KeyType::ECDH(ECCCurve::Curve25519),
+            KeyType::ECDH(ECCCurve::Curve25519Legacy),
             KeyType::Ed25519Legacy,
         ),
         "rsa4096" => (KeyType::Rsa(4096), KeyType::Rsa(4096), KeyType::Rsa(4096)),

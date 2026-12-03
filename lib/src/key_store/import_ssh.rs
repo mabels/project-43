@@ -92,7 +92,9 @@ pub fn import_ssh_private_key(
                 pgp::crypto::ed25519::SecretKey::try_from_bytes(seed, Ed25519Mode::EdDSALegacy)
                     .context("Failed to build Ed25519 secret key from SSH seed")?;
             let pub_p = PublicParams::EdDSALegacy(EddsaLegacyPublicParams::from(&secret));
-            let plain = PlainSecretParams::Ed25519Legacy(secret);
+            let plain = PlainSecretParams::EdDSALegacy(
+                pgp::crypto::eddsa_legacy::SecretKey::Ed25519(secret),
+            );
             (plain, pub_p, PublicKeyAlgorithm::EdDSALegacy)
         }
         KeypairData::Rsa(rsa) => {

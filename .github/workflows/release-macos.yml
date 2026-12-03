@@ -242,7 +242,7 @@ jobs:
           RUSTC_WRAPPER: ""
           CARGO_BUILD_RUSTC_WRAPPER: ""
         run: |
-          TARGET_DIR="$PWD/ui/build/macos/Build/Intermediates.noindex/Pods.build/Release/rust_lib_p43.build"
+          TARGET_DIR="$PWD/ui/build/macos/Build/Intermediates.noindex/cargokit/rust_lib_p43/Release"
           cargo build --config 'build.rustc-wrapper=""' --manifest-path ui/rust/Cargo.toml -p rust_lib_p43 --release --target aarch64-apple-darwin --target-dir "$TARGET_DIR"
           cargo build --config 'build.rustc-wrapper=""' --manifest-path ui/rust/Cargo.toml -p rust_lib_p43 --release --target x86_64-apple-darwin  --target-dir "$TARGET_DIR"
 

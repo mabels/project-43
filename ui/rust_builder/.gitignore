@@ -27,3 +27,6 @@ migrate_working_dir/
 **/doc/api/
 .dart_tool/
 build/
+
+# Rust static library built for the Swift Package Manager integration (cargokit/build_spm.sh)
+**/rust_lib_p43/.cargokit/

@@ -227,17 +227,20 @@ class AgentLogTile extends StatelessWidget {
                                 color: Color(0xFF8E8E93),
                               ),
                               const SizedBox(width: 4),
-                              Text(
-                                [
-                                  if (entry.hostname.isNotEmpty) entry.hostname,
-                                  if (entry.primaryIp.isNotEmpty)
-                                    entry.primaryIp,
-                                ].join(' · '),
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: Color(0xFF8E8E93),
+                              Flexible(
+                                child: Text(
+                                  [
+                                    if (entry.hostname.isNotEmpty)
+                                      entry.hostname,
+                                    if (entry.primaryIp.isNotEmpty)
+                                      entry.primaryIp,
+                                  ].join(' · '),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: Color(0xFF8E8E93),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),

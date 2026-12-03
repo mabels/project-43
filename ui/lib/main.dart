@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
 import 'package:p43/src/rust/api/simple.dart';
 import 'package:p43/src/rust/frb_generated.dart';
 import 'package:path/path.dart' as p;
@@ -35,9 +37,27 @@ Future<String> _resolveStoreDir() async {
   return appDir.path;
 }
 
+/// Load the Rust library.
+///
+/// With CocoaPods, cargokit builds `rust_lib_p43.framework`, which
+/// [RustLib.init] opens by default. With Swift Package Manager the Rust
+/// static library is force-loaded into the app executable instead (see
+/// `rust_builder/macos/rust_lib_p43/Package.swift`), so on Apple platforms
+/// prefer the current process when it already exports the bridge symbols.
+Future<void> _initRustLib() async {
+  if (Platform.isMacOS || Platform.isIOS) {
+    final process = ExternalLibrary.process(iKnowHowToUseIt: true);
+    if (process.ffiDynamicLibrary.providesSymbol('frb_get_rust_content_hash')) {
+      await RustLib.init(externalLibrary: process);
+      return;
+    }
+  }
+  await RustLib.init();
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await RustLib.init();
+  await _initRustLib();
   final storeDir = await _resolveStoreDir();
   await setStoreDir(dir: storeDir);
   // Load persisted settings before the UI starts.
@@ -390,13 +410,9 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
         ),
         actions: [
           IconButton(
-            tooltip: _isUnlocked
-                ? 'Lock wallet + session'
-                : 'Unlock wallet',
+            tooltip: _isUnlocked ? 'Lock wallet + session' : 'Unlock wallet',
             icon: Icon(
-              _isUnlocked
-                  ? Icons.lock_open_outlined
-                  : Icons.lock_outlined,
+              _isUnlocked ? Icons.lock_open_outlined : Icons.lock_outlined,
             ),
             color: _isUnlocked
                 ? const Color(0xFF30D158) // green — wallet open

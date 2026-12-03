@@ -730,7 +730,9 @@ fn extract_rsa_key(cert: &SignedSecretKey) -> Result<RsaCrateKey> {
         use pgp::types::RsaPublicParams;
         use rsa::traits::PublicKeyParts;
         let pub_params = RsaPublicParams::from(&key);
-        let (d_bytes, p_bytes, q_bytes, _) = key.to_bytes();
+        let (d_bytes, p_bytes, q_bytes, _) = key
+            .to_bytes()
+            .context("export RSA secret components from pgp key")?;
         let n = rsa::BigUint::from_bytes_be(&pub_params.key.n().to_bytes_be());
         let e = rsa::BigUint::from_bytes_be(&pub_params.key.e().to_bytes_be());
         let d = rsa::BigUint::from_bytes_be(&d_bytes);
@@ -807,7 +809,9 @@ fn cert_to_ssh_key(cert: &SignedSecretKey, slot: SshKeySlot) -> Result<PrivateKe
                         _ => return Err(pgp::errors::Error::InvalidInput { backtrace: None }),
                     };
                     let priv32: [u8; 32] = match plain {
-                        PlainSecretParams::Ed25519Legacy(sk) => sk.to_bytes(),
+                        PlainSecretParams::EdDSALegacy(
+                            pgp::crypto::eddsa_legacy::SecretKey::Ed25519(sk),
+                        ) => sk.to_bytes(),
                         PlainSecretParams::Ed25519(sk) => sk.to_bytes(),
                         _ => return Err(pgp::errors::Error::InvalidInput { backtrace: None }),
                     };

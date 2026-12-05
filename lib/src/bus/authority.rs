@@ -106,7 +106,7 @@ impl AuthorityKey {
     pub fn generate() -> Self {
         use rand::rngs::OsRng;
         let signing = ed25519_dalek::SigningKey::generate(&mut OsRng);
-        let ecdh = StaticSecret::random_from_rng(OsRng);
+        let ecdh = StaticSecret::random();
         Self { signing, ecdh }
     }
 
@@ -179,7 +179,7 @@ pub fn generate_and_encrypt(
 ) -> Result<(AuthorityKey, AuthorityPub, Vec<u8>)> {
     use rand::rngs::OsRng;
     let signing = ed25519_dalek::SigningKey::generate(&mut OsRng);
-    let ecdh = StaticSecret::random_from_rng(OsRng);
+    let ecdh = StaticSecret::random();
 
     let secret = AuthoritySecret {
         version: 1,

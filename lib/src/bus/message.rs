@@ -140,7 +140,7 @@ pub fn encrypt(
     let inner_bytes = sign_payload(sender_key, payload)?;
 
     // 2. ECDH key agreement.
-    let eph_priv = StaticSecret::random_from_rng(OsRng);
+    let eph_priv = StaticSecret::random();
     let eph_pub = X25519Public::from(&eph_priv);
     let recipient_pub = recipient.recipient_ecdh_pub();
     let shared = eph_priv.diffie_hellman(&X25519Public::from(recipient_pub));

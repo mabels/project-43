@@ -18,23 +18,62 @@ import 'src/services/settings_service.dart';
 import 'src/services/telemetry_service.dart';
 import 'src/services/window_service.dart';
 
-/// Resolve the store root directory.
+/// Resolve the store root directory and whether it was explicitly overridden.
 ///
-/// On macOS and Linux the CLI uses `~/.config/project-43/`, so the desktop
-/// app uses the same path so that both share keys, Matrix session, and bus
-/// data without duplication or bundle-ID-sensitive paths.
+/// Override precedence (enables running multiple independent instances):
+/// 1. CLI argument: `--store <path>` or `--store=<path>`
+/// 2. Environment variable: `P43_STORE_DIR`
+/// 3. Compile-time define: `--dart-define=P43_STORE_DIR=<path>`
+///
+/// Otherwise, on macOS and Linux the CLI uses `~/.config/project-43/`, so the
+/// desktop app uses the same path so that both share keys, Matrix session, and
+/// bus data without duplication or bundle-ID-sensitive paths.
 ///
 /// On iOS and Android `getApplicationSupportDirectory()` is the right choice
 /// because there is no shared CLI.
-Future<String> _resolveStoreDir() async {
+Future<({String path, bool isOverride})> _resolveStoreDir(
+  List<String> args,
+) async {
+  String? override;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--store' && i + 1 < args.length) {
+      override = args[i + 1];
+      break;
+    } else if (arg.startsWith('--store=')) {
+      override = arg.substring('--store='.length);
+      break;
+    }
+  }
+  override ??= Platform.environment['P43_STORE_DIR'];
+  if (override == null || override.isEmpty) {
+    const defined = String.fromEnvironment('P43_STORE_DIR');
+    if (defined.isNotEmpty) {
+      override = defined;
+    }
+  }
+  if (override != null && override.isNotEmpty) {
+    var resolved = override;
+    if (resolved == '~' || resolved.startsWith('~/')) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        resolved = resolved == '~'
+            ? home
+            : p.join(home, resolved.substring(2));
+      }
+    }
+    await Directory(resolved).create(recursive: true);
+    return (path: resolved, isOverride: true);
+  }
+
   if (Platform.isMacOS || Platform.isLinux) {
     final home = Platform.environment['HOME'];
     if (home != null && home.isNotEmpty) {
-      return p.join(home, '.config', 'project-43');
+      return (path: p.join(home, '.config', 'project-43'), isOverride: false);
     }
   }
   final appDir = await getApplicationSupportDirectory();
-  return appDir.path;
+  return (path: appDir.path, isOverride: false);
 }
 
 /// Load the Rust library.
@@ -55,13 +94,15 @@ Future<void> _initRustLib() async {
   await RustLib.init();
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await _initRustLib();
-  final storeDir = await _resolveStoreDir();
-  await setStoreDir(dir: storeDir);
+  final store = await _resolveStoreDir(args);
+  await setStoreDir(dir: store.path);
   // Load persisted settings before the UI starts.
-  await SettingsService.instance.load();
+  await SettingsService.instance.load(
+    settingsDir: store.isOverride ? store.path : null,
+  );
   // Initialise telemetry using the persisted endpoint.
   // Empty string → local/no-op mode (no network).  Non-empty → OTLP export.
   await TelemetryService.instance.init(
@@ -70,12 +111,28 @@ Future<void> main() async {
   // Initialise notification service (requests OS permission on first run).
   await NotificationService.instance.init();
   // Initialise window management (desktop only — no-op on mobile).
-  await WindowService.instance.init();
+  final storeDirOverride = store.isOverride ? store.path : null;
+  final appTitle = storeDirOverride != null ? 'p43 — $storeDirOverride' : 'p43';
+  await WindowService.instance.init(title: appTitle);
   // Attempt to restore a previously saved Matrix session.
-  final loggedIn = await mxRestore();
+  var loggedIn = false;
+  try {
+    loggedIn = await mxRestore();
+  } catch (e) {
+    debugPrint('Matrix session restore failed: $e');
+    if (e.toString().contains('M_UNKNOWN_TOKEN')) {
+      try {
+        await mxLogout();
+      } catch (_) {}
+    }
+  }
   final gateKeyConfigured = await GateKeyService.instance.isConfigured();
   runApp(
-    P43App(initiallyLoggedIn: loggedIn, gateKeyConfigured: gateKeyConfigured),
+    P43App(
+      initiallyLoggedIn: loggedIn,
+      gateKeyConfigured: gateKeyConfigured,
+      storeDirOverride: storeDirOverride,
+    ),
   );
 }
 
@@ -84,10 +141,12 @@ class P43App extends StatefulWidget {
     super.key,
     required this.initiallyLoggedIn,
     required this.gateKeyConfigured,
+    this.storeDirOverride,
   });
 
   final bool initiallyLoggedIn;
   final bool gateKeyConfigured;
+  final String? storeDirOverride;
 
   @override
   State<P43App> createState() => _P43AppState();
@@ -104,8 +163,10 @@ class _P43AppState extends State<P43App> {
 
   @override
   Widget build(BuildContext context) {
+    final override = widget.storeDirOverride;
+    final appTitle = override != null ? 'p43 — $override' : 'p43';
     return MaterialApp(
-      title: 'p43',
+      title: appTitle,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
@@ -118,6 +179,18 @@ class _P43AppState extends State<P43App> {
         dividerColor: const Color(0xFF3A3A3C),
         fontFamily: '.AppleSystemUIFont',
       ),
+      builder: override == null
+          ? null
+          : (context, child) => DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: const Color(0xFFFF3B30),
+                    width: 3,
+                  ),
+                ),
+                child: child ?? const SizedBox.shrink(),
+              ),
       home: _gateKeyConfigured
           ? _RootShell(initiallyLoggedIn: widget.initiallyLoggedIn)
           : GateKeySetupScreen(
@@ -391,8 +464,16 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
     }
   }
 
-  void _onLoggedIn() => setState(() => _loggedIn = true);
-  void _onLoggedOut() => setState(() => _loggedIn = false);
+  void _onLoggedIn() {
+    setState(() => _loggedIn = true);
+    _initListener();
+  }
+
+  void _onLoggedOut() {
+    _allSub?.cancel();
+    _allSub = null;
+    setState(() => _loggedIn = false);
+  }
 
   bool get _isUnlocked => _walletMasterHex != null && _sessionUnlocked;
 

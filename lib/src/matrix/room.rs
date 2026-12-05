@@ -442,7 +442,16 @@ where
 pub async fn join_room(client: &Client, room_spec: &str) -> Result<JoinResult> {
     // Build a fully-qualified room ID or alias string.
     let id_or_alias_str: String = if room_spec.starts_with('!') || room_spec.starts_with('#') {
-        room_spec.to_owned()
+        if room_spec.contains(':') {
+            room_spec.to_owned()
+        } else {
+            let server = client
+                .homeserver()
+                .host_str()
+                .context("Homeserver URL has no host")?
+                .to_owned();
+            format!("{room_spec}:{server}")
+        }
     } else {
         // Bare name → qualified alias on the homeserver domain.
         let server = client

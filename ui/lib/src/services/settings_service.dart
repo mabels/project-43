@@ -170,9 +170,10 @@ class SettingsService extends ChangeNotifier {
   File? _file;
   Timer? _cacheTimer;
 
-  Future<void> load() async {
-    final dir = await getApplicationSupportDirectory();
-    _file = File('${dir.path}/settings.json');
+  Future<void> load({String? settingsDir}) async {
+    final dirPath =
+        settingsDir ?? (await getApplicationSupportDirectory()).path;
+    _file = File('$dirPath/settings.json');
     if (_file!.existsSync()) {
       try {
         final raw = await _file!.readAsString();

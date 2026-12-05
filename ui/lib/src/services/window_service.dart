@@ -22,10 +22,13 @@ class WindowService {
       !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
 
   /// Call once in [main] before [runApp], on desktop only.
-  Future<void> init() async {
+  Future<void> init({String? title}) async {
     if (!_isDesktop) return;
     await windowManager.ensureInitialized();
-    const options = WindowOptions(titleBarStyle: TitleBarStyle.normal);
+    final options = WindowOptions(
+      title: title,
+      titleBarStyle: TitleBarStyle.normal,
+    );
     await windowManager.waitUntilReadyToShow(options);
   }
 

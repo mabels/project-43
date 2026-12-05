@@ -14,11 +14,25 @@ class MatrixRoomListScreen extends StatefulWidget {
 
 class _MatrixRoomListScreenState extends State<MatrixRoomListScreen> {
   late Future<List<MxRoomInfo>> _roomsFuture;
+  String? _deviceId;
 
   @override
   void initState() {
     super.initState();
     _reload();
+    _loadDeviceId();
+  }
+
+  Future<void> _loadDeviceId() async {
+    try {
+      final devices = await mxListDevices();
+      final current = devices.where((d) => d.isCurrent).firstOrNull;
+      if (mounted && current != null) {
+        setState(() => _deviceId = current.deviceId);
+      }
+    } catch (_) {
+      // Best-effort — room list still works without device ID.
+    }
   }
 
   void _reload() {
@@ -85,7 +99,21 @@ class _MatrixRoomListScreenState extends State<MatrixRoomListScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF1C1C1E),
-        title: const Text('Rooms'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Rooms'),
+            if (_deviceId != null)
+              Text(
+                'ID: $_deviceId',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  color: Color(0xFF8E8E93),
+                ),
+              ),
+          ],
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.verified_user_outlined),

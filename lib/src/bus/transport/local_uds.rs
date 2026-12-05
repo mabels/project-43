@@ -290,6 +290,7 @@ impl LocalUdsClient {
         });
 
         tokio::spawn(async move {
+            let mut logged_waiting = false;
             loop {
                 // If stop requested, exit loop.
                 if stop_rx.try_recv().is_ok() {
@@ -299,6 +300,11 @@ impl LocalUdsClient {
                 // Attempt to connect.
                 match UnixStream::connect(&sock_path).await {
                     Ok(stream) => {
+                        logged_waiting = false;
+                        eprintln!(
+                            "[p43::transport::local_uds] connected to {}",
+                            sock_path.display()
+                        );
                         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
                         if let Ok(mut g) = outbound_tx.lock() {
                             *g = Some(out_tx);
@@ -353,9 +359,20 @@ impl LocalUdsClient {
                             *g = None;
                         }
                         let _ = state_tx.send(BackendState::Disconnected);
+                        eprintln!(
+                            "[p43::transport::local_uds] disconnected from {} — retrying every 500 ms…",
+                            sock_path.display()
+                        );
                     }
-                    Err(_) => {
+                    Err(e) => {
                         let _ = state_tx.send(BackendState::Disconnected);
+                        if !logged_waiting {
+                            eprintln!(
+                                "[p43::transport::local_uds] waiting for {} ({e}) — retrying every 500 ms…",
+                                sock_path.display()
+                            );
+                            logged_waiting = true;
+                        }
                     }
                 }
 

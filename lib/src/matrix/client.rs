@@ -174,10 +174,28 @@ async fn do_login(
 ) -> Result<Client> {
     let client = build_client(homeserver_url, cfg).await?;
 
+    let host = hostname::get()
+        .ok()
+        .and_then(|h| h.into_string().ok())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
+    let default_base = std::env::var_os("HOME")
+        .map(|h| std::path::PathBuf::from(h).join(".config").join("project-43"));
+    let parent_dir = cfg.config_path.parent();
+    let is_default_dir = match (parent_dir, &default_base) {
+        (Some(p), Some(base)) => p == base || p == base.join("keys"),
+        (None, _) => true,
+        _ => false,
+    };
+    let display_name = match parent_dir {
+        Some(p) if !is_default_dir => format!("p43 ({host} — {})", p.display()),
+        _ => format!("p43 ({host})"),
+    };
+
     let response = client
         .matrix_auth()
         .login_username(username, password)
-        .initial_device_display_name("p43")
+        .initial_device_display_name(&display_name)
         .await
         .context("Matrix login failed")?;
 
@@ -203,31 +221,35 @@ async fn do_login(
 
 // ── Logout ────────────────────────────────────────────────────────────────────
 
-/// Invalidate the current session on the homeserver and delete all local
-/// state (config file + crypto store).
+/// Invalidate the current session on the homeserver (best-effort) and delete
+/// all local state (config file + crypto store).
 ///
 /// The crypto store is device-scoped: it cannot be reused after logout
 /// because the next login receives a new device ID.  Leaving it behind
 /// causes a mismatch error on the next `login` call.
 ///
-/// Returns an error if no saved session exists.
+/// If the session was already invalidated on the homeserver (e.g.
+/// `M_UNKNOWN_TOKEN`), local state is still cleaned up so the user can log in
+/// again without getting stuck.
 pub async fn logout(cfg: &MatrixConfig) -> Result<()> {
-    let client = restore(cfg)
-        .await?
-        .context("No saved session found — nothing to log out from.")?;
+    if let Ok(Some(saved)) = load_config(&cfg.config_path) {
+        if let Ok(client) = build_client(&saved.homeserver, cfg).await {
+            if client.restore_session(saved.session).await.is_ok() {
+                // Best-effort server-side logout; ignore errors such as
+                // 401 M_UNKNOWN_TOKEN when the session was already revoked.
+                let _ = client.matrix_auth().logout().await;
+            }
+        }
+    }
 
-    client
-        .matrix_auth()
-        .logout()
-        .await
-        .context("Homeserver rejected logout request")?;
-
-    std::fs::remove_file(&cfg.config_path).with_context(|| {
-        format!(
-            "Logged out but could not remove {}",
-            cfg.config_path.display()
-        )
-    })?;
+    if cfg.config_path.exists() {
+        std::fs::remove_file(&cfg.config_path).with_context(|| {
+            format!(
+                "Logged out but could not remove {}",
+                cfg.config_path.display()
+            )
+        })?;
+    }
 
     // Remove the crypto store so a subsequent login starts with a clean
     // store matching the new device ID.

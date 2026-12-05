@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:p43/src/rust/api/simple.dart';
 import '../services/settings_service.dart';
 import 'matrix_login_screen.dart';
 import 'matrix_room_list_screen.dart';
@@ -19,14 +20,38 @@ class SettingsScreen extends StatelessWidget {
   final VoidCallback onLoggedIn;
   final VoidCallback onLoggedOut;
 
+  MaterialPageRoute<void> _matrixLoginRoute() {
+    return MaterialPageRoute<void>(
+      builder: (routeContext) => MatrixLoginScreen(
+        onLoggedIn: () {
+          onLoggedIn();
+          Navigator.pushReplacement(routeContext, _matrixRoomListRoute());
+        },
+      ),
+    );
+  }
+
+  MaterialPageRoute<void> _matrixRoomListRoute() {
+    return MaterialPageRoute<void>(
+      builder: (routeContext) => MatrixRoomListScreen(
+        onLoggedOut: () {
+          onLoggedOut();
+          ScaffoldMessenger.of(routeContext).showSnackBar(
+            const SnackBar(
+              content: Text('Logged out of Matrix'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          Navigator.pushReplacement(routeContext, _matrixLoginRoute());
+        },
+      ),
+    );
+  }
+
   void _openMatrix(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => loggedIn
-            ? MatrixRoomListScreen(onLoggedOut: onLoggedOut)
-            : MatrixLoginScreen(onLoggedIn: onLoggedIn),
-      ),
+      loggedIn ? _matrixRoomListRoute() : _matrixLoginRoute(),
     );
   }
 
@@ -59,15 +84,30 @@ class SettingsScreen extends StatelessWidget {
                   size: 20,
                 ),
                 title: const Text('Matrix', style: TextStyle(fontSize: 15)),
-                subtitle: Text(
-                  loggedIn ? 'Connected' : 'Not connected',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: loggedIn
-                        ? const Color(0xFF30D158)
-                        : const Color(0xFF8E8E93),
-                  ),
-                ),
+                subtitle: loggedIn
+                    ? FutureBuilder<List<MxDeviceInfo>>(
+                        future: mxListDevices(),
+                        builder: (context, snap) {
+                          final id = snap.data
+                              ?.where((d) => d.isCurrent)
+                              .firstOrNull
+                              ?.deviceId;
+                          return Text(
+                            id != null ? 'Connected · $id' : 'Connected',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF30D158),
+                            ),
+                          );
+                        },
+                      )
+                    : const Text(
+                        'Not connected',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF8E8E93),
+                        ),
+                      ),
                 trailing: const Icon(
                   Icons.chevron_right,
                   size: 18,

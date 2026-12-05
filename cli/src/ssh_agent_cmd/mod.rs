@@ -597,42 +597,9 @@ fn run_matrix(
 
     rt.block_on(async move {
         // 1. Restore saved Matrix session.
-        let logged_in = p43::matrix::global::restore(&store_dir)
-            .await
-            .context("Failed to read Matrix session")?;
-
-        if !logged_in {
-            eprintln!(
-                "No Matrix session found.  Run:\n\
-                     \n  p43 matrix login --homeserver <URL> --user <@you:server>\n\
-                     \n  p43 matrix join  --room <#room:server>\n\
-                     \nThen re-run p43 ssh-agent."
-            );
-            return Ok(());
-        }
-
-        // 2. Resolve which room to use.
-        let room_id = resolve_agent_room(args.room.as_deref(), &store_dir).await?;
-
-        // 3. Shared pending-request map.
-        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
-
-        // Shared decryption context — populated after `ensure_registered` returns.
-        // The decrypt middleware closure reads this via try_lock on each message.
-        let decrypt_state: Arc<DecryptState> = Arc::new(std::sync::Mutex::new(None));
-
-        // 4. Set up the two-layer bus bridge.
-        //
-        //   external_bus  ← raw Matrix messages
-        //   internal_bus  ← decrypted plaintext messages
-        //   outbound_queue ← plaintext messages waiting to be sealed + sent
-        let (external_tx, external_rx) = p43::bus::new_external_bus();
-        let (internal_tx, _initial_rx) = p43::bus::new_internal_bus();
-        let (outbound_tx, outbound_rx) = p43::bus::new_outbound_queue();
-
-        // 4a. Multi-backend transport router configured by --transport.
-        let mut router = p43::bus::TransportRouter::new(external_tx.clone());
-
+        // 1. Determine selected transports first so `--transport local` works
+        //    without requiring Matrix, and Matrix startup failures don't block
+        //    `local_uds` from connecting and retrying.
         let mut seen = std::collections::HashSet::new();
         let selected_transports: Vec<subcmd::TransportBackendKind> = if args.transports.is_empty() {
             vec![
@@ -647,15 +614,124 @@ fn run_matrix(
                 .collect()
         };
 
+        let wants_matrix = selected_transports.contains(&subcmd::TransportBackendKind::Matrix);
+        let wants_local = selected_transports.contains(&subcmd::TransportBackendKind::Local);
+
+        // 2. Restore Matrix session & resolve room if Matrix transport is enabled.
+        let mut matrix_room_id: Option<String> = None;
+        if wants_matrix {
+            let mx_cfg = MatrixConfig::from_store_dir(&store_dir);
+            if !mx_cfg.config_path.exists() {
+                if !wants_local {
+                    eprintln!(
+                        "No Matrix session found.  Run:\n\
+                             \n  p43 matrix login --homeserver <URL> --user <@you:server>\n\
+                             \n  p43 matrix join  --room <#room:server>\n\
+                             \nThen re-run p43 ssh-agent."
+                    );
+                    return Ok(());
+                }
+                eprintln!(
+                    "[p43::transport::matrix] No Matrix session found — continuing with local_uds only"
+                );
+            } else {
+                match p43::matrix::global::restore(&store_dir).await {
+                    Ok(true) => {
+                        match resolve_agent_room(args.room.as_deref(), &store_dir).await {
+                            Ok(r) => matrix_room_id = Some(r),
+                            Err(e) if wants_local => {
+                                eprintln!(
+                                    "[p43::transport::matrix] Could not resolve agent room ({e}) — continuing with local_uds"
+                                );
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    Ok(false) => {
+                        if !wants_local {
+                            eprintln!(
+                                "No Matrix session found.  Run:\n\
+                                     \n  p43 matrix login --homeserver <URL> --user <@you:server>\n\
+                                     \n  p43 matrix join  --room <#room:server>\n\
+                                     \nThen re-run p43 ssh-agent."
+                            );
+                            return Ok(());
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "[p43::transport::matrix] Initial restore failed ({e}) — will retry in background every 5 s…"
+                        );
+                        // Use explicitly passed room or saved agent_room from config so
+                        // MatrixBackend can start retrying once restore succeeds.
+                        let fallback_room = args.room.clone().or_else(|| {
+                            p43::matrix::client::load_config(&mx_cfg.config_path)
+                                .ok()
+                                .flatten()
+                                .and_then(|c| c.agent_room)
+                        });
+                        if let Some(r) = fallback_room {
+                            matrix_room_id = Some(r);
+                            let retry_store = store_dir.clone();
+                            tokio::spawn(async move {
+                                loop {
+                                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                    match p43::matrix::global::restore(&retry_store).await {
+                                        Ok(true) => {
+                                            eprintln!(
+                                                "[p43::transport::matrix] Session restored in background"
+                                            );
+                                            break;
+                                        }
+                                        Ok(false) => break,
+                                        Err(err) => {
+                                            eprintln!(
+                                                "[p43::transport::matrix] Restore retry failed ({err}) — retrying in 5 s…"
+                                            );
+                                        }
+                                    }
+                                }
+                            });
+                        } else if !wants_local {
+                            return Err(e.context("Failed to read Matrix session"));
+                        }
+                    }
+                }
+            }
+        }
+        let room_id = matrix_room_id.clone().unwrap_or_default();
+
+        // 3. Shared pending-request map.
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+
+        // Shared decryption context — populated after `ensure_registered` returns.
+        // The decrypt middleware closure reads this via try_lock on each message.
+        let decrypt_state: Arc<DecryptState> = Arc::new(std::sync::Mutex::new(None));
+
+        // 4. Set up the two-layer bus bridge.
+        //
+        //   external_bus  ← raw Matrix / local_uds messages
+        //   internal_bus  ← decrypted plaintext messages
+        //   outbound_queue ← plaintext messages waiting to be sealed + sent
+        let (external_tx, external_rx) = p43::bus::new_external_bus();
+        let (internal_tx, _initial_rx) = p43::bus::new_internal_bus();
+        let (outbound_tx, outbound_rx) = p43::bus::new_outbound_queue();
+
+        // 4a. Multi-backend transport router configured by --transport.
+        let mut router = p43::bus::TransportRouter::new(external_tx.clone());
+
         for t in selected_transports {
             match t {
                 subcmd::TransportBackendKind::Matrix => {
+                    let Some(ref mx_room_id) = matrix_room_id else {
+                        continue;
+                    };
                     let mx_cfg = MatrixConfig::from_store_dir(&store_dir);
                     let store_root = store_dir.parent().unwrap_or(&store_dir).to_path_buf();
                     let device_id =
                         device_id_from_config(&mx_cfg.config_path).unwrap_or_else(|_| "unknown".into());
                     let ptr_store = Arc::new(RoomPointerStore::new(&store_root, &device_id, "cli"));
-                    let initial_since: Option<String> = ptr_store.get(&room_id);
+                    let initial_since: Option<String> = ptr_store.get(mx_room_id);
                     match &initial_since {
                         Some(token) => eprintln!(
                             "[p43::ssh_agent] Resuming from pointer: {token}\n  ({})",
@@ -666,7 +742,7 @@ fn run_matrix(
                             ptr_store.path().display()
                         ),
                     }
-                    let matrix_backend = p43::bus::MatrixBackend::new(room_id.clone());
+                    let matrix_backend = p43::bus::MatrixBackend::new(mx_room_id.clone());
                     let _mx_listener =
                         matrix_backend.start_listener(external_tx.clone(), Some(ptr_store));
                     router.register_backend(matrix_backend);

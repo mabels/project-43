@@ -35,7 +35,7 @@ impl DeviceKey {
         Self {
             label: label.into(),
             sign: SigningKey::generate(&mut OsRng),
-            ecdh: StaticSecret::random_from_rng(OsRng),
+            ecdh: StaticSecret::random(),
         }
     }
 

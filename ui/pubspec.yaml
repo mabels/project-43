@@ -41,7 +41,7 @@ dependencies:
   rust_lib_p43:
     path: rust_builder
   flutter_local_notifications: ^23.0.4
-  file_picker: ^12.0.0-beta.7
+  file_picker: ^13.4.1
   window_manager: ^0.5.1
   # OpenTelemetry — traces exported via OTLP HTTP to Jaeger / any OTel collector.
   # https://pub.dev/packages/opentelemetry

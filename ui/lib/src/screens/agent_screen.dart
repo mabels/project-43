@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:p43/src/rust/api/simple.dart';
 import '../services/biometric_service.dart';
+import '../services/nfc_card_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
 import '../services/window_service.dart';
@@ -339,6 +341,20 @@ class _AgentScreenState extends State<AgentScreen> {
         );
         return;
       } catch (e) {
+        if (Platform.isIOS &&
+            e.toString().contains('NFC APDU stream is not active')) {
+          debugPrint('[p43::agent] path=wallet+nfc  $requestId');
+          await NfcCardService.instance.runWithCard(
+            () => mxRespondSignWallet(
+              roomId: roomId,
+              requestId: requestId,
+              masterHex: masterHex!,
+            ),
+            prompt: 'Hold your YubiKey near the top of your iPhone to sign SSH',
+            doneMessage: 'SSH request signed',
+          );
+          return;
+        }
         // Key not in wallet (e.g. key imported only into old key store) —
         // fall through to the credential-cache / dialog paths.
         debugPrint('[p43::agent] wallet miss for $fp, falling through: $e');

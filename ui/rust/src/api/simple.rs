@@ -867,11 +867,15 @@ fn wallet_ssh_public_keys(master_hex: &str) -> anyhow::Result<Vec<p43::protocol:
                 #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 match r.pubkey_bytes(KeySlot::Auth) {
                     Ok(b) => (b, r.comment().to_owned()),
-                    Err(_) => continue, // card absent — skip silently
+                    Err(_) => match &r.auth_pubkey_wire {
+                        Some(b) => (b.clone(), r.label.clone()),
+                        None => continue, // card absent and no cached pubkey
+                    },
                 }
                 #[cfg(any(target_os = "ios", target_os = "android"))]
-                {
-                    continue;
+                match &r.auth_pubkey_wire {
+                    Some(b) => (b.clone(), r.label.clone()),
+                    None => continue,
                 }
             }
             WalletPayload::PgpKey(_)
@@ -976,7 +980,37 @@ pub async fn mx_respond_sign_wallet(
                     }
                 }
                 #[cfg(any(target_os = "ios", target_os = "android"))]
-                let _ = r;
+                {
+                    if let Some(raw) = &r.auth_pubkey_wire {
+                        if let Ok(pk) = ssh_key::PublicKey::from_bytes(raw) {
+                            if pk.fingerprint(Default::default()).to_string() == target_fp {
+                                use p43::pkcs11::apdu_backend::{
+                                    sign_auth_ssh_from_card, ApduCardBackend,
+                                };
+                                let transmit = match make_nfc_transmit_fn() {
+                                    Ok(t) => t,
+                                    Err(e) => {
+                                        if let Ok(mut map) = pending_signs().lock() {
+                                            map.insert(request_id.clone(), pending);
+                                        }
+                                        return Err(e);
+                                    }
+                                };
+                                let pin = r.pin.clone();
+                                let data = pending.data.clone();
+                                let flags = pending.flags;
+                                let signed = tokio::task::spawn_blocking(move || {
+                                    let mut card = ApduCardBackend::open_card(transmit)?;
+                                    sign_auth_ssh_from_card(&mut card, &pin, &data, flags)
+                                })
+                                .await
+                                .map_err(|e| anyhow::anyhow!("NFC signing task panicked: {e}"))??;
+                                sig = Some(signed);
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
             }
             WalletPayload::PgpKey(_)
             | WalletPayload::AuthorityKey(_)
@@ -3542,6 +3576,166 @@ pub async fn bus_import_offline_key_package(
     })
 }
 
+// ── NFC ISO 7816 APDU bridge (iOS CoreNFC / Android IsoDep) ──────────────────
+
+struct NfcApduBridge {
+    req_tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    resp_tx: std::sync::Mutex<Option<std::sync::mpsc::Sender<Result<Vec<u8>, String>>>>,
+}
+
+fn nfc_bridge_cell() -> &'static std::sync::Mutex<Option<std::sync::Arc<NfcApduBridge>>> {
+    static CELL: OnceLock<std::sync::Mutex<Option<std::sync::Arc<NfcApduBridge>>>> =
+        OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Basic OpenPGP card metadata read over NFC (or any APDU backend).
+pub struct NfcCardInfo {
+    /// Card AID ident string, e.g. `"0006:17684870"`.
+    pub ident: String,
+    /// Cardholder name, if set.
+    pub cardholder: String,
+    /// Auth key fingerprint hex, if present.
+    pub auth_fp: Option<String>,
+    /// Decryption key fingerprint hex, if present.
+    pub dec_fp: Option<String>,
+    /// Signing key fingerprint hex, if present.
+    pub sig_fp: Option<String>,
+}
+
+/// Start the APDU request stream for an active NFC session.
+///
+/// Dart subscribes to this stream right after `p43/nfc_card.connect`, forwards
+/// each emitted APDU byte vector to `p43/nfc_card.transceive`, and returns the
+/// result via [`nfc_apdu_reply`].
+#[frb]
+pub async fn nfc_apdu_stream(sink: StreamSink<Vec<u8>>) -> anyhow::Result<()> {
+    let (req_tx, mut req_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let bridge = std::sync::Arc::new(NfcApduBridge {
+        req_tx,
+        resp_tx: std::sync::Mutex::new(None),
+    });
+    if let Ok(mut guard) = nfc_bridge_cell().lock() {
+        *guard = Some(std::sync::Arc::clone(&bridge));
+    }
+
+    while let Some(apdu) = req_rx.recv().await {
+        if sink.add(apdu).is_err() {
+            break;
+        }
+    }
+
+    if let Ok(mut guard) = nfc_bridge_cell().lock() {
+        if guard.as_ref().is_some_and(|b| std::sync::Arc::ptr_eq(b, &bridge)) {
+            *guard = None;
+        }
+    }
+    Ok(())
+}
+
+/// Deliver an APDU response (or error) from Dart/Swift back to Rust's
+/// [`p43::pkcs11::apdu_backend::ApduCardBackend`].
+#[frb]
+pub fn nfc_apdu_reply(resp: Option<Vec<u8>>, error: Option<String>) -> anyhow::Result<()> {
+    if resp.is_none() && error.as_deref() == Some("__nfc_session_closed__") {
+        if let Ok(mut guard) = nfc_bridge_cell().lock() {
+            if let Some(old) = guard.take() {
+                if let Ok(mut tx_guard) = old.resp_tx.lock() {
+                    if let Some(tx) = tx_guard.take() {
+                        let _ = tx.send(Err("NFC session closed".into()));
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+    let bridge = nfc_bridge_cell()
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| anyhow::anyhow!("No active NFC APDU bridge"))?;
+    let tx = bridge
+        .resp_tx
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take())
+        .ok_or_else(|| anyhow::anyhow!("No pending NFC APDU request"))?;
+    let payload = match error {
+        Some(e) if !e.is_empty() => Err(e),
+        _ => Ok(resp.unwrap_or_default()),
+    };
+    let _ = tx.send(payload);
+    Ok(())
+}
+
+fn make_nfc_transmit_fn() -> anyhow::Result<p43::pkcs11::apdu_backend::ApduTransmitFn> {
+    let bridge = nfc_bridge_cell()
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| anyhow::anyhow!("NFC APDU stream is not active"))?;
+    Ok(std::sync::Arc::new(move |cmd: &[u8]| {
+        let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<u8>, String>>();
+        {
+            let mut slot = bridge
+                .resp_tx
+                .lock()
+                .map_err(|_| "NFC response mutex poisoned".to_string())?;
+            *slot = Some(tx);
+        }
+        bridge
+            .req_tx
+            .send(cmd.to_vec())
+            .map_err(|_| "NFC APDU stream closed".to_string())?;
+        rx.recv_timeout(std::time::Duration::from_secs(15))
+            .map_err(|_| "NFC APDU response timed out".to_string())?
+    }))
+}
+
+/// Read card AID, cardholder name, and slot fingerprints from a tapped NFC
+/// YubiKey / OpenPGP card.
+#[frb]
+pub async fn nfc_read_card_info() -> anyhow::Result<NfcCardInfo> {
+    let transmit = make_nfc_transmit_fn()?;
+    tokio::task::spawn_blocking(move || -> anyhow::Result<NfcCardInfo> {
+        let mut card = p43::pkcs11::apdu_backend::ApduCardBackend::open_card(transmit)
+            .map_err(|e| anyhow::anyhow!("Open NFC OpenPGP card failed: {e}"))?;
+        let mut tx = card
+            .transaction()
+            .map_err(|e| anyhow::anyhow!("Begin NFC card transaction failed: {e}"))?;
+        let ident = tx
+            .application_identifier()
+            .map(|aid| aid.ident())
+            .unwrap_or_else(|_| "unknown".to_string());
+        let cardholder = tx
+            .cardholder_related_data()
+            .ok()
+            .and_then(|d| d.name().map(|n| String::from_utf8_lossy(n).into_owned()))
+            .unwrap_or_default();
+        let fps = tx.fingerprints().ok();
+        let auth_fp = fps
+            .as_ref()
+            .and_then(|f| f.authentication())
+            .map(|fp| fp.to_hex());
+        let dec_fp = fps
+            .as_ref()
+            .and_then(|f| f.decryption())
+            .map(|fp| fp.to_hex());
+        let sig_fp = fps
+            .as_ref()
+            .and_then(|f| f.signature())
+            .map(|fp| fp.to_hex());
+        Ok(NfcCardInfo {
+            ident,
+            cardholder,
+            auth_fp,
+            dec_fp,
+            sig_fp,
+        })
+    })
+    .await?
+}
+
 /// List all peer certs registered under `<store>/bus/peers/`.
 #[frb]
 pub fn bus_list_peers() -> anyhow::Result<Vec<BusPeer>> {
@@ -4373,6 +4567,7 @@ pub fn wallet_add_yubikey_ref(
             card_fingerprint: card.ident.clone(),
             label,
             pin,
+            auth_pubkey_wire: None,
         });
         // Use card ident as fingerprint, direct key_ref from gate-key store.
         let store = open_gate_key_store()?;
@@ -4767,7 +4962,83 @@ pub fn wallet_get_yubikey_info(
     }
 
     #[cfg(any(target_os = "ios", target_os = "android"))]
-    anyhow::bail!("YubiKey card access is not available on this platform")
+    {
+        use p43::pkcs11::apdu_backend::{read_card_slot_info_from_card, ApduCardBackend};
+
+        let transmit = make_nfc_transmit_fn()?;
+        let mut card = ApduCardBackend::open_card(transmit)?;
+        let slots = read_card_slot_info_from_card(&mut card, &r.label)?;
+
+        if slots.is_empty() {
+            anyhow::bail!(
+                "No key slots found on card {} — is any key loaded?",
+                r.card_fingerprint
+            );
+        }
+
+        // Cache the Auth slot SSH wire public key on the wallet entry so
+        // `ssh-add -l` can advertise this YubiKey without requiring an NFC tap.
+        if let Some(auth_ssh) = slots
+            .iter()
+            .find(|s| s.role == "auth")
+            .and_then(|s| s.openssh_key.as_deref())
+        {
+            if let Ok(pk) = ssh_key::PublicKey::from_openssh(auth_ssh) {
+                if let Ok(wire) = pk.to_bytes() {
+                    if r.auth_pubkey_wire.as_deref() != Some(wire.as_slice()) {
+                        let mut updated = r.clone();
+                        updated.auth_pubkey_wire = Some(wire);
+                        if let Ok(store) = open_gate_key_store() {
+                            if let Ok(ids) = store.list() {
+                                if let Some(first_id) = ids.first() {
+                                    if let Ok(id_bytes) =
+                                        hex::decode(first_id.trim_start_matches("gate-"))
+                                    {
+                                        let key_ref = p43::sync_store::KeyRef::Direct {
+                                            gate_key_id: serde_bytes::ByteBuf::from(id_bytes),
+                                        };
+                                        let _ = wallet.put(
+                                            &cn.fingerprint,
+                                            &cn.kind,
+                                            &WalletPayload::YubikeyRef(updated),
+                                            &root_key,
+                                            key_ref,
+                                            "ui",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let sign_armored = slots
+            .iter()
+            .find(|s| s.role == "sign")
+            .and_then(|s| s.pgp_armored.clone())
+            .or_else(|| slots.first().and_then(|s| s.pgp_armored.clone()))
+            .unwrap_or_default();
+
+        let subkeys: Vec<SubkeyInfo> = slots
+            .into_iter()
+            .map(|s| SubkeyInfo {
+                role: s.role,
+                algo: s.algo,
+                openssh_key: s.openssh_key,
+            })
+            .collect();
+
+        let primary_algo = subkeys.first().map(|s| s.algo.clone()).unwrap_or_default();
+        Ok(WalletPgpKeyInfo {
+            uid: r.label.clone(),
+            algo: primary_algo,
+            fingerprint: r.card_fingerprint.clone(),
+            subkeys,
+            pubkey_armored: sign_armored,
+        })
+    }
 }
 
 /// Tombstone a wallet entry by chain name (irreversible on the append-only store).

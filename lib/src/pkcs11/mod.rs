@@ -1,6 +1,14 @@
+#[cfg(feature = "openpgp-card-core")]
+pub mod apdu_backend;
+#[cfg(feature = "pcsc")]
 pub mod card;
+#[cfg(feature = "pcsc")]
 pub mod card_queue;
+#[cfg(feature = "pcsc")]
 pub mod import_card;
+#[cfg(feature = "pcsc")]
 pub mod ops;
+#[cfg(feature = "pcsc")]
 pub mod soft_ops;
+#[cfg(feature = "pcsc")]
 pub mod virtual_card;

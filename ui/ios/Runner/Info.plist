@@ -61,6 +61,14 @@
 	</array>
 	<key>NSFaceIDUsageDescription</key>
 	<string>p43 uses Face ID to unlock your session without retyping your PIN.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>p43 uses the camera to scan QR codes for key transfers and authority pairing.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>p43 uses NFC to communicate with your YubiKey for SSH signing and decryption.</string>
+	<key>com.apple.developer.nfc.readersession.iso7816.select-identifiers</key>
+	<array>
+		<string>D27600012401</string>
+	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

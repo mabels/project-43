@@ -30,6 +30,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustStreamSink<AppMessage> dco_decode_StreamSink_app_message_Sse(dynamic raw);
 
   @protected
+  RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Sse(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<MxMessage> dco_decode_StreamSink_mx_message_Sse(dynamic raw);
 
   @protected
@@ -160,6 +165,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MxVerifyEvent dco_decode_mx_verify_event(dynamic raw);
 
   @protected
+  NfcCardInfo dco_decode_nfc_card_info(dynamic raw);
+
+  @protected
   OfflineKeyPackageResult dco_decode_offline_key_package_result(dynamic raw);
 
   @protected
@@ -170,6 +178,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SshKeyDetails? dco_decode_opt_box_autoadd_ssh_key_details(dynamic raw);
+
+  @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
   (String, String) dco_decode_record_string_string(dynamic raw);
@@ -214,6 +225,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RustStreamSink<AppMessage> sse_decode_StreamSink_app_message_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<Uint8List> sse_decode_StreamSink_list_prim_u_8_strict_Sse(
     SseDeserializer deserializer,
   );
 
@@ -376,6 +392,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MxVerifyEvent sse_decode_mx_verify_event(SseDeserializer deserializer);
 
   @protected
+  NfcCardInfo sse_decode_nfc_card_info(SseDeserializer deserializer);
+
+  @protected
   OfflineKeyPackageResult sse_decode_offline_key_package_result(
     SseDeserializer deserializer,
   );
@@ -390,6 +409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SshKeyDetails? sse_decode_opt_box_autoadd_ssh_key_details(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   (String, String) sse_decode_record_string_string(
@@ -446,6 +468,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_app_message_Sse(
     RustStreamSink<AppMessage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_list_prim_u_8_strict_Sse(
+    RustStreamSink<Uint8List> self,
     SseSerializer serializer,
   );
 
@@ -645,6 +673,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mx_verify_event(MxVerifyEvent self, SseSerializer serializer);
 
   @protected
+  void sse_encode_nfc_card_info(NfcCardInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_offline_key_package_result(
     OfflineKeyPackageResult self,
     SseSerializer serializer,
@@ -662,6 +693,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_ssh_key_details(
     SshKeyDetails? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
     SseSerializer serializer,
   );
 

@@ -13,6 +13,7 @@ p43 = { path = "../../lib", default-features = false, features = [
     "crypto-experimental",
     "matrix",
     "e2e-encryption",
+    "openpgp-card-core",
     "ssh",
     "bus",
     "gate_key",
@@ -31,6 +32,8 @@ rpassword = "7"
 ssh-key   = { version = "0.6", features = ["alloc", "ed25519"] }
 # tokio for spawning tasks from StreamSink bridge functions
 tokio = { version = "1", features = ["rt", "sync", "time"] }
+# uuid is used by the bridge functions on all platforms (iOS/Android included).
+uuid = { version = "1", features = ["v4"] }
 # Bundled SQLite so no system libsqlite3 is required (important on Android).
 rusqlite = { version = "0.37", features = ["bundled"] }
 
@@ -43,7 +46,6 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 p43           = { path = "../../lib", features = ["pcsc"] }
 ssh-agent-lib = "0.5"
-uuid          = { version = "1", features = ["v4"] }
 
 [features]
 telemetry = ["p43/telemetry"]

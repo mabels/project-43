@@ -115,6 +115,7 @@ pub fn run(cmd: WalletCmd, store_dir: &Path) -> Result<()> {
                 card_fingerprint: fingerprint.clone(),
                 label: resolved_label,
                 pin: pin_val,
+                auth_pubkey_wire: None,
             });
             wallet.put(
                 fingerprint,

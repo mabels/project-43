@@ -8,8 +8,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'simple.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_ssh_public_keys`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InProcessAgentState`, `InProcessSession`, `PendingListKeys`, `PendingSign`
+// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `make_nfc_transmit_fn`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `nfc_bridge_cell`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `resolve_wallet_yubikey_pin`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_ssh_public_keys`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InProcessAgentState`, `InProcessSession`, `NfcApduBridge`, `PendingListKeys`, `PendingSign`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `request_identities`, `sign`
 
 /// Initialise tracing.
@@ -772,11 +772,6 @@ Future<KeyTransferSendResult> busSendKeyPackage({
   cekKeyFingerprint: cekKeyFingerprint,
 );
 
-/// Unwrap and install a previously received [`BusKeyTransferPackage`] using the
-/// provided one-time transfer key (QR/Clipboard) and/or OpenPGP passphrase.
-///
-/// Consumes the pending package from memory (one-time) and sends a
-/// `BusKeyTransferAck` back over Matrix.
 Future<KeyTransferInstallResult> busAcceptKeyPackage({
   required String roomId,
   required String transferId,
@@ -823,6 +818,24 @@ Future<KeyTransferInstallResult> busImportOfflineKeyPackage({
   openpgpPassphrase: openpgpPassphrase,
   walletMasterHex: walletMasterHex,
 );
+
+/// Start the APDU request stream for an active NFC session.
+///
+/// Dart subscribes to this stream right after `p43/nfc_card.connect`, forwards
+/// each emitted APDU byte vector to `p43/nfc_card.transceive`, and returns the
+/// result via [`nfc_apdu_reply`].
+Stream<Uint8List> nfcApduStream() =>
+    RustLib.instance.api.crateApiSimpleNfcApduStream();
+
+/// Deliver an APDU response (or error) from Dart/Swift back to Rust's
+/// [`p43::pkcs11::apdu_backend::ApduCardBackend`].
+Future<void> nfcApduReply({Uint8List? resp, String? error}) =>
+    RustLib.instance.api.crateApiSimpleNfcApduReply(resp: resp, error: error);
+
+/// Read card AID, cardholder name, and slot fingerprints from a tapped NFC
+/// YubiKey / OpenPGP card.
+Future<NfcCardInfo> nfcReadCardInfo() =>
+    RustLib.instance.api.crateApiSimpleNfcReadCardInfo();
 
 /// List all peer certs registered under `<store>/bus/peers/`.
 Future<List<BusPeer>> busListPeers() =>
@@ -1558,6 +1571,51 @@ sealed class MxVerifyEvent with _$MxVerifyEvent {
   const factory MxVerifyEvent.done() = MxVerifyEvent_Done;
   const factory MxVerifyEvent.cancelled({required String reason}) =
       MxVerifyEvent_Cancelled;
+}
+
+/// Basic OpenPGP card metadata read over NFC (or any APDU backend).
+class NfcCardInfo {
+  /// Card AID ident string, e.g. `"0006:17684870"`.
+  final String ident;
+
+  /// Cardholder name, if set.
+  final String cardholder;
+
+  /// Auth key fingerprint hex, if present.
+  final String? authFp;
+
+  /// Decryption key fingerprint hex, if present.
+  final String? decFp;
+
+  /// Signing key fingerprint hex, if present.
+  final String? sigFp;
+
+  const NfcCardInfo({
+    required this.ident,
+    required this.cardholder,
+    this.authFp,
+    this.decFp,
+    this.sigFp,
+  });
+
+  @override
+  int get hashCode =>
+      ident.hashCode ^
+      cardholder.hashCode ^
+      authFp.hashCode ^
+      decFp.hashCode ^
+      sigFp.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NfcCardInfo &&
+          runtimeType == other.runtimeType &&
+          ident == other.ident &&
+          cardholder == other.cardholder &&
+          authFp == other.authFp &&
+          decFp == other.decFp &&
+          sigFp == other.sigFp;
 }
 
 /// Result returned when building an offline (copy/paste) key-transfer package.

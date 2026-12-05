@@ -20,11 +20,16 @@ crypto-experimental = []
 # matrix-sdk integration (brings in tokio, rusqlite/sqlite3).
 matrix = ["dep:matrix-sdk", "dep:tokio", "dep:futures-util"]
 
-# YubiKey / OpenPGP card support via PC/SC (desktop only).
-pcsc = [
+# Pure-Rust OpenPGP card protocol stack (works on desktop, iOS CoreNFC, Android IsoDep).
+openpgp-card-core = [
     "dep:openpgp-card",
     "dep:openpgp-card-rpgp",
     "dep:card-backend",
+]
+
+# YubiKey / OpenPGP card support via PC/SC (desktop only).
+pcsc = [
+    "openpgp-card-core",
     "dep:card-backend-pcsc",
 ]
 

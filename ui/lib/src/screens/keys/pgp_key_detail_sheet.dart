@@ -1,6 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:p43/src/rust/api/simple.dart' as rust;
+import 'package:p43/src/services/nfc_card_service.dart';
 import 'key_export_sheet.dart';
 
 /// Subkey / slot detail sheet — used for both `pgp-key` and `yubikey-ref`.
@@ -41,15 +44,28 @@ class _PgpKeyDetailSheetState extends State<PgpKeyDetailSheet> {
 
   Future<void> _load() async {
     try {
-      final info = widget.kind == 'yubikey-ref'
-          ? await rust.walletGetYubikeyInfo(
+      final rust.WalletPgpKeyInfo info;
+      if (widget.kind == 'yubikey-ref') {
+        if (Platform.isIOS) {
+          info = await NfcCardService.instance.runWithCard(
+            () => rust.walletGetYubikeyInfo(
               masterHex: widget.walletMasterHex,
               chainName: widget.chainName,
-            )
-          : await rust.walletGetPgpKeyInfo(
-              masterHex: widget.walletMasterHex,
-              chainName: widget.chainName,
-            );
+            ),
+            prompt: 'Hold your YubiKey near the top of your iPhone',
+          );
+        } else {
+          info = await rust.walletGetYubikeyInfo(
+            masterHex: widget.walletMasterHex,
+            chainName: widget.chainName,
+          );
+        }
+      } else {
+        info = await rust.walletGetPgpKeyInfo(
+          masterHex: widget.walletMasterHex,
+          chainName: widget.chainName,
+        );
+      }
       if (!mounted) return;
       // Pre-select the first auth/sign subkey.
       final authIdx = info.subkeys.indexWhere(

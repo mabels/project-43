@@ -26,6 +26,7 @@ mod wallet_tests {
             card_fingerprint: fp.into(),
             label: "test yubikey".into(),
             pin: "123456".into(),
+            auth_pubkey_wire: None,
         })
     }
 

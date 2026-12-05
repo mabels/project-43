@@ -14,7 +14,7 @@ pub mod bus;
 #[cfg(feature = "matrix")]
 pub mod matrix;
 
-#[cfg(feature = "pcsc")]
+#[cfg(feature = "openpgp-card-core")]
 pub mod pkcs11;
 
 #[cfg(feature = "ssh")]

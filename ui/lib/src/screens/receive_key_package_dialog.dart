@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:p43/src/rust/api/simple.dart' as rust;
+import 'package:p43/src/screens/qr_scanner_dialog.dart';
 
 /// Dialog shown on the recipient device when an encrypted
 /// [rust.BusKeyTransferEvent] arrives over the bus.
@@ -210,7 +211,21 @@ class _ReceiveKeyPackageDialogState extends State<ReceiveKeyPackageDialog> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
+                    if (isQrScannerSupported)
+                      IconButton(
+                        icon: const Icon(Icons.qr_code_scanner, size: 20),
+                        tooltip: 'Scan transfer key QR',
+                        onPressed: () async {
+                          final scanned = await scanQrCode(
+                            context,
+                            title: 'Scan Transfer Key',
+                          );
+                          if (scanned != null && mounted) {
+                            setState(() => _transferKeyCtrl.text = scanned);
+                          }
+                        },
+                      ),
                     IconButton(
                       icon: const Icon(Icons.paste, size: 20),
                       tooltip: 'Paste from clipboard',
@@ -468,7 +483,21 @@ class _ImportOfflineKeyPackageDialogState
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
+                  if (isQrScannerSupported)
+                    IconButton(
+                      icon: const Icon(Icons.qr_code_scanner, size: 20),
+                      tooltip: 'Scan transfer key QR',
+                      onPressed: () async {
+                        final scanned = await scanQrCode(
+                          context,
+                          title: 'Scan Transfer Key',
+                        );
+                        if (scanned != null && mounted) {
+                          setState(() => _transferKeyCtrl.text = scanned);
+                        }
+                      },
+                    ),
                   IconButton(
                     icon: const Icon(Icons.paste, size: 20),
                     tooltip: 'Paste transfer key',

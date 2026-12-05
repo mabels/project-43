@@ -115,6 +115,11 @@ pub struct YubikeyRef {
     pub label: String,
     /// Card User PIN.
     pub pin: String,
+    /// Cached SSH wire-format public key bytes for the Auth slot (optional).
+    /// Populated when the card is read over NFC/PC/SC so mobile devices can
+    /// advertise the key in `ssh-add -l` without requiring an NFC tap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_pubkey_wire: Option<Vec<u8>>,
 }
 
 /// A software SSH private key.

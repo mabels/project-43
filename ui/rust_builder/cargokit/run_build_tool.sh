@@ -2,6 +2,13 @@
 
 set -e
 
+# Ensure rustup/cargo are on PATH when invoked from Xcode GUI.
+for p in "/opt/homebrew/opt/rustup/bin" "/usr/local/opt/rustup/bin" "$HOME/.cargo/bin"; do
+  if [ -d "$p" ] && [[ ":$PATH:" != *":$p:"* ]]; then
+    export PATH="$p:$PATH"
+  fi
+done
+
 BASEDIR=$(dirname "$0")
 
 mkdir -p "$CARGOKIT_TOOL_TEMP_DIR"

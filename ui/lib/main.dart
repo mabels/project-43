@@ -332,8 +332,17 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
       }
       return masterHex;
     } catch (e) {
+      debugPrint('[p43::unlock] failed: $e');
       // User cancelled or wrong passphrase — also surface bus unlock on Devices tab.
       if (mounted) {
+        if (!e.toString().contains('Passphrase not provided')) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Unlock failed: $e'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
         if (_tabIndex != 2) setState(() => _tabIndex = 2);
         _unlockRequestCtrl.add(null);
       }
@@ -348,6 +357,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
     final ctrl = TextEditingController();
     return showDialog<String>(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF2C2C2E),
         title: const Text(

@@ -174,32 +174,42 @@ async fn do_login(
 ) -> Result<Client> {
     let client = build_client(homeserver_url, cfg).await?;
 
-    let host = hostname::get()
+    let raw_host = hostname::get()
         .ok()
         .and_then(|h| h.into_string().ok())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "unknown".to_string());
+    let host = raw_host
+        .split('.')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&raw_host);
     let default_base = std::env::var_os("HOME").map(|h| {
         std::path::PathBuf::from(h)
             .join(".config")
             .join("project-43")
     });
     let parent_dir = cfg.config_path.parent();
-    let is_ui_app = cfg!(any(target_os = "ios", target_os = "android"))
+    let is_mobile = cfg!(any(target_os = "ios", target_os = "android"));
+    let is_ui_app = is_mobile
         || std::env::current_exe()
             .ok()
             .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
             .unwrap_or(false);
     let app_name = if is_ui_app { "p43" } else { "p43-ssh-agent" };
-    let is_default_dir = match (parent_dir, &default_base) {
-        (Some(p), Some(base)) => p == base || p == base.join("keys"),
-        (None, _) => true,
-        _ => false,
-    };
-    let display_name = match parent_dir {
+    let is_default_dir = is_mobile
+        || match (parent_dir, &default_base) {
+            (Some(p), Some(base)) => p == base || p == base.join("keys"),
+            (None, _) => true,
+            _ => false,
+        };
+    let mut display_name = match parent_dir {
         Some(p) if !is_default_dir => format!("{app_name} ({host} — {})", p.display()),
         _ => format!("{app_name} ({host})"),
     };
+    if display_name.chars().count() > 100 {
+        display_name = display_name.chars().take(100).collect();
+    }
 
     let response = client
         .matrix_auth()

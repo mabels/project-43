@@ -507,7 +507,8 @@ class _DevicesScreenState extends State<DevicesScreen>
       ),
     );
     final label = labelCtrl.text.trim();
-    labelCtrl.dispose();
+    // Defer disposal until after the dialog's exit animation / keyboard dismiss.
+    Future<void>.delayed(const Duration(milliseconds: 500), labelCtrl.dispose);
     if (submitted != true || !mounted) return;
 
     setState(() => _registering = true);

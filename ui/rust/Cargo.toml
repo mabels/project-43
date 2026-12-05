@@ -25,6 +25,7 @@ chrono    = { version = "0.4", features = ["clock"] }
 base64    = "0.23"
 dirs      = "6"
 hex       = "0.4"
+zeroize   = "1"
 serde_bytes = "0.11"
 rpassword = "7"
 ssh-key   = { version = "0.6", features = ["alloc", "ed25519"] }

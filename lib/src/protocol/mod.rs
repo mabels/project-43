@@ -43,6 +43,12 @@ pub enum Message {
     #[serde(rename = "bus.cert_response")]
     BusCertResponse(BusCertResponse),
 
+    #[serde(rename = "bus.key_transfer_package")]
+    BusKeyTransferPackage(BusKeyTransferPackage),
+
+    #[serde(rename = "bus.key_transfer_ack")]
+    BusKeyTransferAck(BusKeyTransferAck),
+
     // ── Encrypted envelope ─────────────────────────────────────────────────
     /// All protocol messages except [`BusCsrRequest`] and [`BusCertResponse`]
     /// are wrapped in this envelope once both sides have exchanged certificates.
@@ -65,6 +71,8 @@ impl Message {
             Self::SshSignResponse(_) => "ssh.sign_response",
             Self::BusCsrRequest(_) => "bus.csr_request",
             Self::BusCertResponse(_) => "bus.cert_response",
+            Self::BusKeyTransferPackage(_) => "bus.key_transfer_package",
+            Self::BusKeyTransferAck(_) => "bus.key_transfer_ack",
             Self::BusSecure(_) => "bus.secure",
             Self::Error(_) => "error",
         }
@@ -82,6 +90,8 @@ impl Message {
             Self::SshSignResponse(r) => Some(&r.request_id),
             Self::BusCsrRequest(r) => Some(&r.request_id),
             Self::BusCertResponse(r) => Some(&r.request_id),
+            Self::BusKeyTransferPackage(r) => Some(&r.transfer_id),
+            Self::BusKeyTransferAck(r) => Some(&r.transfer_id),
             Self::BusSecure(_) => None,
             Self::Error(e) => e.request_id.as_deref(),
         }
@@ -202,6 +212,67 @@ pub struct BusCertResponse {
     pub authority_pub_b64: String,
 }
 
+/// Summary of items carried inside a [`BusKeyTransferPackage`], visible to the
+/// recipient before unwrapping so the user can confirm what they are receiving.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TransferSummary {
+    pub include_authority: bool,
+    #[serde(default)]
+    pub peer_count: usize,
+    pub key_labels: Vec<String>,
+}
+
+/// Encrypted key-transfer package sent over the bus from one registered device
+/// to another (wrapped inside [`BusSecureEnvelope`] when sent).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BusKeyTransferPackage {
+    pub transfer_id: String,
+    pub sender_device_id: String,
+    pub recipient_device_id: String,
+    /// Unix timestamp (seconds) after which the recipient must reject this package.
+    pub expires_at: u64,
+    /// Describes how the CEK is protected:
+    /// `"qr_once"`, `"openpgp:<fp>"`, or `"qr_once+openpgp:<fp>"`.
+    pub cek_protector: String,
+    /// Optional OpenPGP-encrypted CEK component (base64 armored/binary) when an
+    /// OpenPGP / YubiKey protector is used.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub wrapped_cek_b64: Option<String>,
+    /// Base64-encoded 12-byte AES-256-GCM nonce.
+    pub nonce_b64: String,
+    /// Base64-encoded AES-256-GCM ciphertext of the `TransferBag` JSON.
+    pub ciphertext_b64: String,
+    pub summary: TransferSummary,
+}
+
+/// Acknowledgement sent by the recipient after successfully unwrapping and
+/// importing a [`BusKeyTransferPackage`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BusKeyTransferAck {
+    pub transfer_id: String,
+    pub recipient_device_id: String,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub error: Option<String>,
+}
+
+/// Chunking metadata attached to a [`BusSecureEnvelope`] when its serialized
+/// JSON exceeds a transport backend's `max_frame_bytes()`.
+///
+/// Omitted from JSON when the message fits in a single frame.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChunkMeta {
+    /// Unique identifier shared by all chunks of one logical envelope.
+    pub id: String,
+    /// 0-based sequence number of this chunk.
+    pub seq: u16,
+    /// Total number of chunks (`> 1`).
+    pub total: u16,
+    /// Hex-encoded SHA-256 of the complete reassembled `envelope` string.
+    pub sha256: String,
+}
+
 // ── Encrypted envelope ────────────────────────────────────────────────────────
 
 /// Wrapper around an encrypted + authenticated bus message.
@@ -218,6 +289,14 @@ pub struct BusSecureEnvelope {
     /// Sender device-id hex string — visible without decryption for routing /
     /// logging.
     pub from: String,
+    /// Optional recipient device-id hex string — visible without decryption so
+    /// non-recipient devices can skip envelopes not addressed to them.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub to: Option<String>,
+    /// Present only when this envelope was split across multiple transport
+    /// frames (`total > 1`).  Omitted from JSON for single-frame messages.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub chunk: Option<ChunkMeta>,
     /// Base64-encoded CBOR `BusEnvelope` bytes (see `p43::bus::BusEnvelope`).
     pub envelope_b64: String,
 }

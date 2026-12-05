@@ -1016,12 +1016,41 @@ pub struct BusCsrEvent {
     pub meta: std::collections::HashMap<String, String>,
 }
 
+/// An incoming encrypted key-transfer package received over the bus.
+#[derive(Clone)]
+pub struct BusKeyTransferEvent {
+    pub transfer_id: String,
+    pub sender_device_id: String,
+    pub recipient_device_id: String,
+    pub expires_at: u64,
+    pub cek_protector: String,
+    pub include_authority: bool,
+    pub peer_count: u32,
+    pub key_labels: Vec<String>,
+}
+
+/// Summary of what was installed after accepting a key-transfer package.
+#[derive(Clone)]
+pub struct KeyTransferInstallResult {
+    pub installed_authority: bool,
+    pub installed_peers: u32,
+    pub installed_keys: u32,
+}
+
+fn pending_transfers(
+) -> &'static std::sync::Mutex<HashMap<String, p43::protocol::BusKeyTransferPackage>> {
+    static CELL: OnceLock<std::sync::Mutex<HashMap<String, p43::protocol::BusKeyTransferPackage>>> =
+        OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
 /// Unified app-level event emitted by [`mx_listen_all`].
 ///
 /// The Flutter root shell subscribes once and fans out to per-screen broadcast
 /// `StreamController`s:
 /// - [`AppMessage::AgentEvent`] → `AgentScreen`
 /// - [`AppMessage::BusEvent`]   → `DevicesScreen`
+/// - [`AppMessage::KeyTransferEvent`] → `DevicesScreen`
 /// - [`AppMessage::SessionLockRequired`] → root shell (switch to Devices tab)
 #[derive(Clone)]
 pub enum AppMessage {
@@ -1029,6 +1058,8 @@ pub enum AppMessage {
     AgentEvent { event: AgentRequest },
     /// A bus device-registration CSR event.
     BusEvent { event: BusCsrEvent },
+    /// An incoming key/authority transfer package for this device.
+    KeyTransferEvent { event: BusKeyTransferEvent },
     /// A `BusSecure` message arrived but the authority session is locked.
     /// The UI should navigate to Devices → Authority so the user can unlock.
     SessionLockRequired,
@@ -1129,6 +1160,12 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
         let own_auth_fp: String = (|| -> Option<String> {
             let store_dir = STORE_DIR.get()?;
             let bus_dir = p43::bus::bus_dir(store_dir);
+            // Only treat authority.pub as "our own" fingerprint when this
+            // device actually holds the authority private key; otherwise a
+            // registered peer device would drop messages sent by the authority!
+            if !p43::bus::authority_enc_path(&bus_dir).exists() {
+                return None;
+            }
             let authority_pub =
                 p43::bus::AuthorityPub::load(&p43::bus::authority_pub_path(&bus_dir)).ok()?;
             Some(hex::encode(&authority_pub.fingerprint()))
@@ -1139,16 +1176,111 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
             let sink_locked = sink.clone();
             p43::bus::spawn_decrypt_middleware(
                 move |env| {
-                    // Drop our own echoed outbound messages.
-                    if env.from == own_auth_fp {
+                    // 1. If explicitly addressed to one of this instance's own
+                    //    registered device keys, always decrypt with that device
+                    //    key (even if this instance also holds authority.key.enc,
+                    //    e.g. after a previous authority transfer).
+                    if let Some(dest) = env.to.as_deref().filter(|s| !s.is_empty()) {
+                        let bus_dir = p43::bus::bus_dir(&default_store_dir());
+                        if let Some(dev) = p43::bus::list_own_devices(&bus_dir)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .find(|d| d.device_id == dest)
+                        {
+                            if dev.device_id == env.from {
+                                return p43::bus::DecryptResult::Skip;
+                            }
+                            if let Ok(auth_pub) =
+                                p43::bus::AuthorityPub::load(&p43::bus::authority_pub_path(&bus_dir))
+                            {
+                                if let Ok(auth_sign_pub) = auth_pub.ed25519_pub_array() {
+                                    if let Ok((_, _, dk)) =
+                                        p43::bus::resolve_device_key(&bus_dir, Some(&dev.label))
+                                    {
+                                        return match p43::bus::open_protocol_message(
+                                            &dk,
+                                            &auth_sign_pub,
+                                            env,
+                                        ) {
+                                            Ok((inner, cert)) => p43::bus::DecryptResult::Ok(
+                                                inner,
+                                                Box::new(cert),
+                                            ),
+                                            Err(e) => {
+                                                eprintln!(
+                                                    "[p43::bus::bridge] device {} decrypt failed: {e}",
+                                                    dev.device_id
+                                                );
+                                                p43::bus::DecryptResult::Err(e.to_string())
+                                            }
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Drop our own echoed outbound authority messages.
+                    if !own_auth_fp.is_empty() && env.from == own_auth_fp {
                         return p43::bus::DecryptResult::Skip;
                     }
                     let Ok(guard) = authority_session().lock() else {
                         return p43::bus::DecryptResult::Err("mutex poisoned".into());
                     };
                     let Some((ref auth_key, _)) = *guard else {
+                        // On non-authority devices, try decrypting with our own
+                        // DeviceKey + authority.pub.cbor (e.g. incoming key transfers).
+                        let bus_dir = p43::bus::bus_dir(&default_store_dir());
+                        if !p43::bus::authority_enc_path(&bus_dir).exists() {
+                            if let Ok(auth_pub) =
+                                p43::bus::AuthorityPub::load(&p43::bus::authority_pub_path(&bus_dir))
+                            {
+                                if let Ok(auth_sign_pub) = auth_pub.ed25519_pub_array() {
+                                    for dev in p43::bus::list_own_devices(&bus_dir).unwrap_or_default() {
+                                        if dev.device_id == env.from {
+                                            return p43::bus::DecryptResult::Skip;
+                                        }
+                                        if let Some(dest) = env.to.as_deref().filter(|s| !s.is_empty()) {
+                                            if dest != dev.device_id {
+                                                continue;
+                                            }
+                                        }
+                                        if let Ok((_, _, dk)) = p43::bus::resolve_device_key(&bus_dir, Some(&dev.label)) {
+                                            match p43::bus::open_protocol_message(
+                                                &dk,
+                                                &auth_sign_pub,
+                                                env,
+                                            ) {
+                                                Ok((inner, cert)) => {
+                                                    return p43::bus::DecryptResult::Ok(
+                                                        inner,
+                                                        Box::new(cert),
+                                                    );
+                                                }
+                                                Err(e) => {
+                                                    eprintln!(
+                                                        "[p43::bus::bridge] device {} decrypt failed: {e}",
+                                                        dev.device_id
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return p43::bus::DecryptResult::Skip;
+                        }
                         return p43::bus::DecryptResult::Locked;
                     };
+                    let auth_id = hex::encode(auth_key.fingerprint());
+                    if env.from == auth_id {
+                        return p43::bus::DecryptResult::Skip;
+                    }
+                    if let Some(dest) = env.to.as_deref().filter(|s| !s.is_empty()) {
+                        if dest != auth_id {
+                            return p43::bus::DecryptResult::Skip;
+                        }
+                    }
                     let auth_sign_pub: [u8; 32] = auth_key.sign_pubkey();
                     match p43::bus::open_protocol_message(auth_key, &auth_sign_pub, env) {
                         Ok((inner, cert)) => p43::bus::DecryptResult::Ok(inner, Box::new(cert)),
@@ -1330,15 +1462,47 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
                                 },
                             })
                         }
-                        p43::protocol::Message::BusCsrRequest(r) => Some(AppMessage::BusEvent {
-                            event: BusCsrEvent {
-                                request_id: r.request_id,
-                                device_label: r.device_label,
-                                device_id: r.device_id,
-                                csr_b64: r.csr_b64,
-                                meta: r.meta,
-                            },
-                        }),
+                        p43::protocol::Message::BusCsrRequest(r) => {
+                            let bus_dir = p43::bus::bus_dir(&default_store_dir());
+                            let has_authority =
+                                p43::bus::authority_enc_path(&bus_dir).exists()
+                                    || p43::bus::authority_cert_path(&bus_dir).exists();
+                            let is_own_device = p43::bus::list_own_devices(&bus_dir)
+                                .map(|devs| devs.iter().any(|d| d.device_id == r.device_id))
+                                .unwrap_or(false);
+                            if !has_authority || is_own_device {
+                                None
+                            } else {
+                                Some(AppMessage::BusEvent {
+                                    event: BusCsrEvent {
+                                        request_id: r.request_id,
+                                        device_label: r.device_label,
+                                        device_id: r.device_id,
+                                        csr_b64: r.csr_b64,
+                                        meta: r.meta,
+                                    },
+                                })
+                            }
+                        }
+                        p43::protocol::Message::BusKeyTransferPackage(pkg) => {
+                            let transfer_id = pkg.transfer_id.clone();
+                            let ev = BusKeyTransferEvent {
+                                transfer_id: transfer_id.clone(),
+                                sender_device_id: pkg.sender_device_id.clone(),
+                                recipient_device_id: pkg.recipient_device_id.clone(),
+                                expires_at: pkg.expires_at,
+                                cek_protector: pkg.cek_protector.clone(),
+                                include_authority: pkg.summary.include_authority,
+                                peer_count: pkg.summary.peer_count as u32,
+                                key_labels: pkg.summary.key_labels.clone(),
+                            };
+                            if let Ok(mut map) = pending_transfers().lock() {
+                                let now = p43::bus::unix_now().unwrap_or(0) as u64;
+                                map.retain(|_, p| now <= p.expires_at);
+                                map.insert(transfer_id, pkg);
+                            }
+                            Some(AppMessage::KeyTransferEvent { event: ev })
+                        }
                         _ => None,
                     };
                     if let Some(m) = event {
@@ -2845,6 +3009,537 @@ pub fn bus_list_own_devices() -> anyhow::Result<Vec<BusOwnDevice>> {
             cert_exp: d.cert_exp,
         })
         .collect())
+}
+
+/// Register this device with the authority over Matrix.
+///
+/// Generates (or loads) a device keypair under `<store>/bus/devices/`, sends a
+/// `BusCsrRequest` to `room_id`, and waits for the authority's `BusCertResponse`
+/// on the active Matrix listener (`mx_listen_all`).  On approval, verifies and
+/// persists the issued `DeviceCert` and `authority.pub`.
+#[frb]
+pub async fn bus_register_device(
+    room_id: String,
+    label: Option<String>,
+) -> anyhow::Result<BusOwnDevice> {
+    use anyhow::Context as _;
+    use base64::Engine as _;
+    use p43::bus::{self, AuthorityPub, DeviceCsr};
+    use p43::protocol::{BusCsrRequest, Message};
+
+    let mut rx = external_tx_cell()
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|tx| tx.subscribe()))
+        .context("Matrix listener is not running — select a room in the Agent tab first.")?;
+
+    let bus_dir = bus::bus_dir(&default_store_dir());
+    std::fs::create_dir_all(&bus_dir)?;
+
+    let clean_label = label.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let (dev_label, key) = bus::load_or_generate_device_key(&bus_dir, clean_label)?;
+    let cert_path = bus::device_cert_path(&bus_dir, &dev_label);
+
+    let csr = DeviceCsr::generate(&key)?;
+    let request_id = uuid::Uuid::new_v4().to_string();
+
+    let msg = Message::BusCsrRequest(BusCsrRequest {
+        request_id: request_id.clone(),
+        device_label: dev_label.clone(),
+        device_id: key.device_id(),
+        csr_b64: base64::engine::general_purpose::STANDARD.encode(&csr.cose_bytes),
+        meta: csr.payload.meta.clone(),
+    });
+    p43::matrix::global::send_message(&room_id, &msg.to_json()?)
+        .await
+        .context("Failed to send CSR request to Matrix room")?;
+
+    let cert_resp = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+        loop {
+            match rx.recv().await {
+                Ok(ext) => match ext.message {
+                    Message::BusCertResponse(r) if r.request_id == request_id => return Ok(r),
+                    Message::Error(e) if e.request_id.as_deref() == Some(request_id.as_str()) => {
+                        anyhow::bail!("Registration rejected: {}", e.message);
+                    }
+                    _ => {}
+                },
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    anyhow::bail!("Matrix listener stopped while waiting for approval");
+                }
+            }
+        }
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("Timed out waiting for authority approval (120 s)"))??;
+
+    let cert_bytes = base64::engine::general_purpose::STANDARD
+        .decode(&cert_resp.cert_b64)
+        .context("decode cert base64")?;
+    let authority_pub_bytes = base64::engine::general_purpose::STANDARD
+        .decode(&cert_resp.authority_pub_b64)
+        .context("decode authority_pub base64")?;
+
+    let authority_pub = AuthorityPub::from_cbor_bytes(&authority_pub_bytes)
+        .context("decode CBOR AuthorityPub from BusCertResponse")?;
+    let authority_sign_pub = authority_pub.ed25519_pub_array()?;
+    let cert_payload = bus::DeviceCert::verify(&cert_bytes, &authority_sign_pub)?;
+
+    std::fs::write(&cert_path, &cert_bytes)
+        .with_context(|| format!("write cert to {}", cert_path.display()))?;
+    let auth_pub_path = bus::authority_pub_path(&bus_dir);
+    authority_pub
+        .save(&auth_pub_path)
+        .with_context(|| format!("write authority pubkey to {}", auth_pub_path.display()))?;
+
+    Ok(BusOwnDevice {
+        label: cert_payload.label,
+        device_id: cert_payload.device_id,
+        has_cert: true,
+        has_csr: false,
+        cert_exp: cert_payload.exp,
+    })
+}
+
+/// Result returned to the UI after sending a key-transfer package over the bus.
+pub struct KeyTransferSendResult {
+    pub transfer_id: String,
+    pub expires_at: u64,
+    /// One-time base64 transfer key for QR / Clipboard delivery (`None` when
+    /// `cek_mode == "openpgp"` only).
+    pub transfer_key_b64: Option<String>,
+}
+
+/// Build and send an encrypted key-transfer package to a registered peer device
+/// over the bus.
+///
+/// `cek_mode` must be one of:
+/// - `"qr_once"` — one-time random CEK returned via `transfer_key_b64` (QR / Clipboard)
+/// - `"openpgp"` — CEK encrypted to `cek_key_fingerprint` (YubiKey or software key)
+/// - `"qr_and_openpgp"` — 2-factor: QR / Clipboard + OpenPGP key
+fn collect_wallet_transfer_items(
+    wallet_master_hex: Option<&str>,
+    wallet_chain_specs: &[String],
+) -> anyhow::Result<Vec<p43::bus::WalletTransferItem>> {
+    use anyhow::Context as _;
+    use base64::Engine as _;
+
+    if wallet_chain_specs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let master_hex = wallet_master_hex
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("Unlock your wallet first to export wallet keys")?;
+    let root_key =
+        zeroize::Zeroizing::new(hex::decode(master_hex).context("Invalid wallet master key hex")?);
+    let wallet = open_wallet()?;
+    let labeled = wallet.list_with_labels(&root_key).unwrap_or_default();
+
+    let mut out = Vec::with_capacity(wallet_chain_specs.len());
+    for spec in wallet_chain_specs {
+        let Some((fp, kind)) = spec.split_once('|') else {
+            anyhow::bail!("Invalid wallet chain spec: {spec}");
+        };
+        let payload = wallet
+            .get(fp, kind, &root_key)?
+            .with_context(|| format!("Wallet entry {fp}/{kind} not found"))?;
+        let cbor = payload.to_cbor()?;
+        let label = labeled
+            .iter()
+            .find(|(cn, _, _)| cn.fingerprint == fp && cn.kind == kind)
+            .map(|(_, _, lbl)| lbl.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| fp.to_string());
+        out.push(p43::bus::WalletTransferItem {
+            fingerprint: fp.to_string(),
+            kind: kind.to_string(),
+            label,
+            payload_cbor_b64: base64::engine::general_purpose::STANDARD.encode(cbor),
+        });
+    }
+    Ok(out)
+}
+
+fn install_wallet_transfer_items(
+    wallet_master_hex: Option<&str>,
+    items: &[p43::bus::WalletTransferItem],
+) -> anyhow::Result<u32> {
+    use anyhow::Context as _;
+    use base64::Engine as _;
+    use p43::sync_store::KeyRef;
+    use p43::wallet::WalletPayload;
+    use serde_bytes::ByteBuf;
+
+    if items.is_empty() {
+        return Ok(0);
+    }
+    let master_hex = wallet_master_hex
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("Unlock your local wallet first to install wallet keys")?;
+    let root_key =
+        zeroize::Zeroizing::new(hex::decode(master_hex).context("Invalid wallet master key hex")?);
+    let wallet = open_wallet()?;
+    let gate_store = open_gate_key_store()?;
+    let ids = gate_store.list()?;
+    anyhow::ensure!(!ids.is_empty(), "No gate key configured");
+    let id_bytes =
+        hex::decode(ids[0].trim_start_matches("gate-")).context("Invalid gate key id hex")?;
+
+    let mut count = 0u32;
+    for item in items {
+        let cbor = base64::engine::general_purpose::STANDARD
+            .decode(&item.payload_cbor_b64)
+            .with_context(|| format!("Decode wallet entry {}/{}", item.fingerprint, item.kind))?;
+        let payload = WalletPayload::from_cbor(&cbor)?;
+        let key_ref = KeyRef::Direct {
+            gate_key_id: ByteBuf::from(id_bytes.clone()),
+        };
+        wallet.put(
+            &item.fingerprint,
+            &item.kind,
+            &payload,
+            &root_key,
+            key_ref,
+            "transfer",
+        )?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+#[frb]
+pub async fn bus_send_key_package(
+    room_id: String,
+    peer_device_id: String,
+    include_authority: bool,
+    include_peers: bool,
+    key_fingerprints: Vec<String>,
+    wallet_chain_specs: Vec<String>,
+    wallet_master_hex: Option<String>,
+    cek_mode: String,
+    cek_key_fingerprint: Option<String>,
+) -> anyhow::Result<KeyTransferSendResult> {
+    use anyhow::Context as _;
+    use p43::bus::{self, DeviceCert, TransferCekMode};
+
+    let store_dir = default_store_dir();
+    let bus_dir = bus::bus_dir(&store_dir);
+
+    // Ensure the authority signer is unlocked so encrypt_worker won't drop the
+    // outbound BusSecureEnvelope.
+    let signer_ready = authority_session()
+        .lock()
+        .ok()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+    if !signer_ready {
+        anyhow::bail!(
+            "Authority session is locked — unlock the wallet/session first (lock icon in the top bar)."
+        );
+    }
+
+    let mode = match cek_mode.as_str() {
+        "qr_once" => TransferCekMode::QrOnce,
+        "openpgp" => {
+            let fp = cek_key_fingerprint
+                .filter(|s| !s.trim().is_empty())
+                .context("Select an OpenPGP / YubiKey key to protect the CEK")?;
+            TransferCekMode::OpenPgp { fingerprint: fp }
+        }
+        "qr_and_openpgp" => {
+            let fp = cek_key_fingerprint
+                .filter(|s| !s.trim().is_empty())
+                .context("Select an OpenPGP / YubiKey key to protect the CEK")?;
+            TransferCekMode::QrAndOpenPgp { fingerprint: fp }
+        }
+        other => anyhow::bail!("Unknown cek_mode: {other}"),
+    };
+
+    // Load recipient's peer cert so the bus envelope is E2E encrypted to them.
+    let peer_cert_path = bus::peer_cert_path(&bus_dir, &peer_device_id);
+    let peer_cert = DeviceCert::load(&peer_cert_path)
+        .with_context(|| format!("Load peer cert for {peer_device_id}"))?;
+
+    // Determine sender device_id (authority cert if present, else first own device).
+    let sender_device_id = DeviceCert::load(&bus::authority_cert_path(&bus_dir))
+        .map(|c| c.payload.device_id)
+        .or_else(|_| {
+            bus::list_own_devices(&bus_dir)?
+                .into_iter()
+                .next()
+                .map(|d| d.device_id)
+                .context("No local authority or device identity found")
+        })?;
+
+    let mut all_wallet_specs = wallet_chain_specs;
+    if include_authority
+        && wallet_master_hex
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        && !all_wallet_specs
+            .iter()
+            .any(|s| s == "authority|authority-key")
+    {
+        all_wallet_specs.push("authority|authority-key".to_string());
+    }
+    let wallet_items =
+        collect_wallet_transfer_items(wallet_master_hex.as_deref(), &all_wallet_specs)?;
+
+    let built = bus::build_transfer_package(
+        &store_dir,
+        &bus_dir,
+        &sender_device_id,
+        &peer_device_id,
+        include_authority,
+        include_peers,
+        &key_fingerprints,
+        wallet_items,
+        mode,
+    )?;
+
+    send_via_bridge(&room_id, built.message, Some(peer_cert.payload), None).await?;
+
+    Ok(KeyTransferSendResult {
+        transfer_id: built.transfer_id,
+        expires_at: built.expires_at,
+        transfer_key_b64: built.transfer_key_b64,
+    })
+}
+
+/// Unwrap and install a previously received [`BusKeyTransferPackage`] using the
+/// provided one-time transfer key (QR/Clipboard) and/or OpenPGP passphrase.
+///
+/// Consumes the pending package from memory (one-time) and sends a
+/// `BusKeyTransferAck` back over Matrix.
+/// Look up the first saved YubiKey PIN in the unlocked wallet, if any.
+fn resolve_wallet_yubikey_pin(
+    wallet_master_hex: Option<&str>,
+) -> Option<zeroize::Zeroizing<String>> {
+    let master_hex = wallet_master_hex.map(str::trim).filter(|s| !s.is_empty())?;
+    let root_key = zeroize::Zeroizing::new(hex::decode(master_hex).ok()?);
+    let wallet = open_wallet().ok()?;
+    for (cn, _) in wallet.list_with_ids(&root_key).ok()? {
+        if cn.kind == "yubikey-ref" {
+            if let Ok(Some(p43::wallet::WalletPayload::YubikeyRef(yk))) =
+                wallet.get(&cn.fingerprint, &cn.kind, &root_key)
+            {
+                if !yk.pin.is_empty() {
+                    return Some(zeroize::Zeroizing::new(yk.pin.clone()));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[frb]
+pub async fn bus_accept_key_package(
+    room_id: String,
+    transfer_id: String,
+    transfer_key_b64: Option<String>,
+    openpgp_passphrase: Option<String>,
+    wallet_master_hex: Option<String>,
+) -> anyhow::Result<KeyTransferInstallResult> {
+    use anyhow::Context as _;
+    use p43::bus;
+
+    let pkg = pending_transfers()
+        .lock()
+        .ok()
+        .and_then(|mut m| m.remove(&transfer_id))
+        .context("Transfer package not found or already consumed")?;
+
+    let store_dir = default_store_dir();
+    let bus_dir = bus::bus_dir(&store_dir);
+
+    let resolved_pw: Option<zeroize::Zeroizing<String>> = openpgp_passphrase
+        .filter(|s| !s.is_empty())
+        .map(zeroize::Zeroizing::new)
+        .or_else(|| resolve_wallet_yubikey_pin(wallet_master_hex.as_deref()));
+
+    let res = match bus::unwrap_and_install_transfer_package(
+        &store_dir,
+        &bus_dir,
+        &pkg,
+        transfer_key_b64.as_deref(),
+        resolved_pw.as_deref().map(|s| s.as_str()),
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            // Put the package back if the user mistyped the transfer key / passphrase
+            // so they can retry until it succeeds or expires.
+            if let Ok(mut m) = pending_transfers().lock() {
+                m.insert(transfer_id, pkg);
+            }
+            return Err(e);
+        }
+    };
+
+    let installed_wallet =
+        match install_wallet_transfer_items(wallet_master_hex.as_deref(), &res.wallet_entries) {
+            Ok(n) => n,
+            Err(e) => {
+                if let Ok(mut m) = pending_transfers().lock() {
+                    m.insert(transfer_id, pkg);
+                }
+                return Err(e);
+            }
+        };
+
+    // Best-effort ACK back to sender.
+    let ack = p43::protocol::Message::BusKeyTransferAck(p43::protocol::BusKeyTransferAck {
+        transfer_id: pkg.transfer_id,
+        recipient_device_id: pkg.recipient_device_id,
+        ok: true,
+        error: None,
+    });
+    if let Ok(json) = ack.to_json() {
+        let _ = p43::matrix::global::send_message(&room_id, &json).await;
+    }
+
+    Ok(KeyTransferInstallResult {
+        installed_authority: res.installed_authority,
+        installed_peers: res.installed_peers as u32,
+        installed_keys: (res.installed_keys as u32) + installed_wallet,
+    })
+}
+
+/// Result returned when building an offline (copy/paste) key-transfer package.
+pub struct OfflineKeyPackageResult {
+    pub transfer_id: String,
+    pub expires_at: u64,
+    /// Serialized `BusKeyTransferPackage` JSON to copy/paste to the target device.
+    pub package_json: String,
+    /// One-time base64 transfer key for QR / Clipboard delivery (`None` when
+    /// `cek_mode == "openpgp"` only).
+    pub transfer_key_b64: Option<String>,
+}
+
+/// Build an encrypted key-transfer package for offline copy/paste delivery
+/// (does not require Matrix or an unlocked authority session).
+#[frb]
+pub async fn bus_export_offline_key_package(
+    include_authority: bool,
+    include_peers: bool,
+    key_fingerprints: Vec<String>,
+    wallet_chain_specs: Vec<String>,
+    wallet_master_hex: Option<String>,
+    cek_mode: String,
+    cek_key_fingerprint: Option<String>,
+) -> anyhow::Result<OfflineKeyPackageResult> {
+    use anyhow::Context as _;
+    use p43::bus::{self, DeviceCert, TransferCekMode};
+
+    let store_dir = default_store_dir();
+    let bus_dir = bus::bus_dir(&store_dir);
+
+    let mode = match cek_mode.as_str() {
+        "qr_once" => TransferCekMode::QrOnce,
+        "openpgp" => {
+            let fp = cek_key_fingerprint
+                .filter(|s| !s.trim().is_empty())
+                .context("Select an OpenPGP / YubiKey key to protect the CEK")?;
+            TransferCekMode::OpenPgp { fingerprint: fp }
+        }
+        "qr_and_openpgp" => {
+            let fp = cek_key_fingerprint
+                .filter(|s| !s.trim().is_empty())
+                .context("Select an OpenPGP / YubiKey key to protect the CEK")?;
+            TransferCekMode::QrAndOpenPgp { fingerprint: fp }
+        }
+        other => anyhow::bail!("Unknown cek_mode: {other}"),
+    };
+
+    let sender_device_id = DeviceCert::load(&bus::authority_cert_path(&bus_dir))
+        .map(|c| c.payload.device_id)
+        .or_else(|_| {
+            bus::list_own_devices(&bus_dir)?
+                .into_iter()
+                .next()
+                .map(|d| d.device_id)
+                .context("no device")
+        })
+        .unwrap_or_else(|_| "offline".to_string());
+
+    let mut all_wallet_specs = wallet_chain_specs;
+    if include_authority
+        && wallet_master_hex
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        && !all_wallet_specs
+            .iter()
+            .any(|s| s == "authority|authority-key")
+    {
+        all_wallet_specs.push("authority|authority-key".to_string());
+    }
+    let wallet_items =
+        collect_wallet_transfer_items(wallet_master_hex.as_deref(), &all_wallet_specs)?;
+
+    let built = bus::build_transfer_package(
+        &store_dir,
+        &bus_dir,
+        &sender_device_id,
+        "offline",
+        include_authority,
+        include_peers,
+        &key_fingerprints,
+        wallet_items,
+        mode,
+    )?;
+
+    let package_json = built.message.to_json()?;
+    Ok(OfflineKeyPackageResult {
+        transfer_id: built.transfer_id,
+        expires_at: built.expires_at,
+        package_json,
+        transfer_key_b64: built.transfer_key_b64,
+    })
+}
+
+/// Unwrap and install an offline copy/pasted key-transfer package JSON.
+#[frb]
+pub async fn bus_import_offline_key_package(
+    package_json: String,
+    transfer_key_b64: Option<String>,
+    openpgp_passphrase: Option<String>,
+    wallet_master_hex: Option<String>,
+) -> anyhow::Result<KeyTransferInstallResult> {
+    use anyhow::Context as _;
+    use p43::bus;
+
+    let msg = p43::protocol::Message::from_json(package_json.trim())
+        .context("Invalid key package JSON")?;
+    let p43::protocol::Message::BusKeyTransferPackage(pkg) = msg else {
+        anyhow::bail!("Pasted JSON is not a key transfer package");
+    };
+
+    let store_dir = default_store_dir();
+    let bus_dir = bus::bus_dir(&store_dir);
+
+    let resolved_pw: Option<zeroize::Zeroizing<String>> = openpgp_passphrase
+        .filter(|s| !s.is_empty())
+        .map(zeroize::Zeroizing::new)
+        .or_else(|| resolve_wallet_yubikey_pin(wallet_master_hex.as_deref()));
+
+    let res = bus::unwrap_and_install_transfer_package(
+        &store_dir,
+        &bus_dir,
+        &pkg,
+        transfer_key_b64.as_deref(),
+        resolved_pw.as_deref().map(|s| s.as_str()),
+    )?;
+
+    let installed_wallet =
+        install_wallet_transfer_items(wallet_master_hex.as_deref(), &res.wallet_entries)?;
+
+    Ok(KeyTransferInstallResult {
+        installed_authority: res.installed_authority,
+        installed_peers: res.installed_peers as u32,
+        installed_keys: (res.installed_keys as u32) + installed_wallet,
+    })
 }
 
 /// List all peer certs registered under `<store>/bus/peers/`.

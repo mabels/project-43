@@ -1950,6 +1950,23 @@ class _AuthorityQrDialogState extends State<_AuthorityQrDialog> {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1C1C1E),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: SelectableText(
+                      _qrData!,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                        color: Color(0xFFE5E5EA),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   const Text(
                     'Scan with p43 on a desktop device to\n'
                     'trust this authority for bus messages.',

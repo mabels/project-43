@@ -59,6 +59,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BusCsrEvent dco_decode_box_autoadd_bus_csr_event(dynamic raw);
 
   @protected
+  BusKeyTransferEvent dco_decode_box_autoadd_bus_key_transfer_event(
+    dynamic raw,
+  );
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -66,6 +71,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BusCsrEvent dco_decode_bus_csr_event(dynamic raw);
+
+  @protected
+  BusKeyTransferEvent dco_decode_bus_key_transfer_event(dynamic raw);
 
   @protected
   BusOwnDevice dco_decode_bus_own_device(dynamic raw);
@@ -87,6 +95,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KeySealStatus dco_decode_key_seal_status(dynamic raw);
+
+  @protected
+  KeyTransferInstallResult dco_decode_key_transfer_install_result(dynamic raw);
+
+  @protected
+  KeyTransferSendResult dco_decode_key_transfer_send_result(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -146,6 +160,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MxVerifyEvent dco_decode_mx_verify_event(dynamic raw);
 
   @protected
+  OfflineKeyPackageResult dco_decode_offline_key_package_result(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -162,6 +179,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SubkeyInfo dco_decode_subkey_info(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
 
   @protected
   BigInt dco_decode_u_64(dynamic raw);
@@ -235,6 +255,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BusKeyTransferEvent sse_decode_box_autoadd_bus_key_transfer_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -244,6 +269,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BusCsrEvent sse_decode_bus_csr_event(SseDeserializer deserializer);
+
+  @protected
+  BusKeyTransferEvent sse_decode_bus_key_transfer_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   BusOwnDevice sse_decode_bus_own_device(SseDeserializer deserializer);
@@ -267,6 +297,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KeySealStatus sse_decode_key_seal_status(SseDeserializer deserializer);
+
+  @protected
+  KeyTransferInstallResult sse_decode_key_transfer_install_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  KeyTransferSendResult sse_decode_key_transfer_send_result(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
@@ -336,6 +376,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MxVerifyEvent sse_decode_mx_verify_event(SseDeserializer deserializer);
 
   @protected
+  OfflineKeyPackageResult sse_decode_offline_key_package_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -356,6 +401,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SubkeyInfo sse_decode_subkey_info(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_u_64(SseDeserializer deserializer);
@@ -444,6 +492,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bus_key_transfer_event(
+    BusKeyTransferEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -457,6 +511,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bus_csr_event(BusCsrEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bus_key_transfer_event(
+    BusKeyTransferEvent self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_bus_own_device(BusOwnDevice self, SseSerializer serializer);
@@ -484,6 +544,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_key_seal_status(KeySealStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_key_transfer_install_result(
+    KeyTransferInstallResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_key_transfer_send_result(
+    KeyTransferSendResult self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
@@ -573,6 +645,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_mx_verify_event(MxVerifyEvent self, SseSerializer serializer);
 
   @protected
+  void sse_encode_offline_key_package_result(
+    OfflineKeyPackageResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -598,6 +676,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_subkey_info(SubkeyInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer);

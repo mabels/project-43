@@ -124,6 +124,12 @@ impl TransportBackend for MatrixBackend {
         self.state_rx.clone()
     }
 
+    fn max_frame_bytes(&self) -> usize {
+        // Matrix's event size limit is 65,536 bytes including Megolm E2E
+        // overhead and JSON framing; 40 KB gives a generous safety margin.
+        40_000
+    }
+
     async fn send(&self, raw_frame: &str) -> anyhow::Result<String> {
         crate::matrix::global::send_message(&self.room_id, raw_frame).await
     }

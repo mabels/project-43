@@ -79,8 +79,8 @@ pub fn run(cmd: DeviceIdCmd, store_dir: &Path) -> Result<()> {
                 let label = wallet
                     .get(&cn.fingerprint, &cn.kind, &root_key)?
                     .and_then(|p| match p {
-                        WalletPayload::DeviceId(d) => Some(d.label),
-                        WalletPayload::CertifiedDeviceId(d) => Some(d.label),
+                        WalletPayload::DeviceId(d) => Some(d.label.clone()),
+                        WalletPayload::CertifiedDeviceId(d) => Some(d.label.clone()),
                         _ => None,
                     })
                     .unwrap_or_default();
@@ -236,20 +236,20 @@ async fn do_register(cmd: DeviceIdCmd, store_dir: &Path) -> Result<()> {
             WalletPayload::DeviceId(d) => (
                 fp,
                 "device-id",
-                d.label,
-                d.device_id,
-                d.ed25519_scalar,
-                d.x25519_scalar,
+                d.label.clone(),
+                d.device_id.clone(),
+                d.ed25519_scalar.clone(),
+                d.x25519_scalar.clone(),
             ),
             WalletPayload::CertifiedDeviceId(d) => {
                 eprintln!("Re-registering already-certified device {}…", d.device_id);
                 (
                     fp,
                     "certified-device-id",
-                    d.label,
-                    d.device_id,
-                    d.ed25519_scalar,
-                    d.x25519_scalar,
+                    d.label.clone(),
+                    d.device_id.clone(),
+                    d.ed25519_scalar.clone(),
+                    d.x25519_scalar.clone(),
                 )
             }
             _ => anyhow::bail!("{fp} is not a device identity"),

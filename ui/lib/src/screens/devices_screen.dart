@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:p43/src/rust/api/simple.dart' as rust;
 import 'settings/authority_section.dart';
+import 'receive_key_package_dialog.dart';
+import 'send_key_package_dialog.dart';
 import 'agent/agent_widgets.dart' show MetaSection;
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
@@ -13,12 +15,14 @@ class DevicesScreen extends StatefulWidget {
     super.key,
     this.onCsrRequest,
     this.busStream,
+    this.transferStream,
     this.sessionLockStream,
     this.unlockRequestStream,
     this.externalLockStream,
     this.onSessionUnlocked,
     this.sessionUnlockKey,
     this.walletMasterHex,
+    this.getWalletMasterHex,
     this.onWalletUnlock,
   });
 
@@ -29,6 +33,7 @@ class DevicesScreen extends StatefulWidget {
   /// [mxListenAll] subscription.  When provided, this screen never starts
   /// its own Matrix listener.
   final Stream<rust.BusCsrEvent>? busStream;
+  final Stream<rust.BusKeyTransferEvent>? transferStream;
 
   /// Fires whenever a [BusSecure] message arrives but the authority session is
   /// locked.  The screen will animate to the Authority tab so the user can
@@ -57,6 +62,7 @@ class DevicesScreen extends StatefulWidget {
   /// Wallet master secret — non-null means the wallet (and therefore the
   /// authority session) is unlocked.
   final String? walletMasterHex;
+  final String? Function()? getWalletMasterHex;
   final Future<String?> Function()? onWalletUnlock;
 
   @override
@@ -70,6 +76,7 @@ class _DevicesScreenState extends State<DevicesScreen>
   // ── Room + listener state ─────────────────────────────────────────────────
   String? _agentRoom;
   StreamSubscription<rust.BusCsrEvent>? _busSub;
+  StreamSubscription<rust.BusKeyTransferEvent>? _transferSub;
   StreamSubscription<void>? _sessionLockSub;
   StreamSubscription<void>? _unlockRequestSub;
 
@@ -81,7 +88,9 @@ class _DevicesScreenState extends State<DevicesScreen>
 
   // ── Registered devices ────────────────────────────────────────────────────
   List<rust.BusPeer> _peers = [];
+  List<rust.BusOwnDevice> _ownDevices = [];
   bool _loadingPeers = false;
+  bool _registering = false;
 
   // ── Approval serialisation ────────────────────────────────────────────────
   // Only one approval dialog at a time; queue the rest.
@@ -96,7 +105,9 @@ class _DevicesScreenState extends State<DevicesScreen>
     _tabCtrl = TabController(length: 2, vsync: this, initialIndex: 1);
     _loadAgentRoom();
     _loadPeers();
+    _loadOwnDevices();
     _subscribeToStream();
+    _subscribeToTransfers();
     _subscribeToSessionLock();
     _subscribeToUnlockRequest();
   }
@@ -104,6 +115,7 @@ class _DevicesScreenState extends State<DevicesScreen>
   @override
   void dispose() {
     _busSub?.cancel();
+    _transferSub?.cancel();
     _sessionLockSub?.cancel();
     _unlockRequestSub?.cancel();
     _tabCtrl.dispose();
@@ -138,6 +150,9 @@ class _DevicesScreenState extends State<DevicesScreen>
     _busSub = stream.listen(
       (event) {
         if (!mounted) return;
+        // Ignore our own CSR echoed back by Matrix while registering.
+        if (_registering) return;
+        if (_ownDevices.any((d) => d.deviceId == event.deviceId)) return;
         // Deduplicate across reconnects.
         if (_pendingQueue.any((e) => e.requestId == event.requestId)) return;
         _pendingQueue.add(event);
@@ -418,6 +433,294 @@ class _DevicesScreenState extends State<DevicesScreen>
     }
   }
 
+  Future<void> _loadOwnDevices() async {
+    try {
+      final own = await rust.busListOwnDevices();
+      if (mounted) setState(() => _ownDevices = own);
+    } catch (_) {}
+  }
+
+  static String _cleanError(Object error) {
+    var msg = error.toString().trim();
+    if (msg.startsWith('AnyhowException(') && msg.endsWith(')')) {
+      msg = msg.substring('AnyhowException('.length, msg.length - 1).trim();
+    }
+    final btIdx = msg.indexOf('Stack backtrace:');
+    if (btIdx != -1) msg = msg.substring(0, btIdx).trim();
+    return msg;
+  }
+
+  Future<void> _registerThisDevice() async {
+    if (_registering) return;
+    final room = await _loadAgentRoom();
+    if (!mounted) return;
+    if (room == null || room.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select a Matrix room in the Agent tab first.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final labelCtrl = TextEditingController();
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Register This Device'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Room: $room',
+              style: const TextStyle(
+                fontSize: 11,
+                fontFamily: 'monospace',
+                color: Color(0xFF8E8E93),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: labelCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Device label (optional)',
+                hintText: 'Leave blank to use hostname',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => Navigator.pop(ctx, true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Send CSR'),
+          ),
+        ],
+      ),
+    );
+    final label = labelCtrl.text.trim();
+    labelCtrl.dispose();
+    if (submitted != true || !mounted) return;
+
+    setState(() => _registering = true);
+    var dialogOpen = true;
+    var cancelled = false;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Waiting for Approval'),
+        content: const Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                'CSR sent over Matrix. Approve this device on your authority.',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              cancelled = true;
+              dialogOpen = false;
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    try {
+      final dev = await rust.busRegisterDevice(
+        roomId: room,
+        label: label.isEmpty ? null : label,
+      );
+      if (!mounted) return;
+      if (dialogOpen) {
+        dialogOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      await _loadOwnDevices();
+      await _loadPeers();
+      if (mounted && !cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle,
+                  color: Color(0xFF30D158),
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Registered "${dev.label}" (${dev.deviceId})'),
+                ),
+              ],
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        if (dialogOpen) {
+          dialogOpen = false;
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+        if (!cancelled) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Registration failed: ${_cleanError(e)}'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _registering = false);
+    }
+  }
+
+  void _subscribeToTransfers() {
+    final stream = widget.transferStream;
+    if (stream == null) return;
+    _transferSub = stream.listen(
+      (event) async {
+        if (!mounted) return;
+        WindowService.instance.bringToFront();
+        widget.onCsrRequest?.call();
+        final room = await _loadAgentRoom();
+        if (!mounted || room == null || room.isEmpty) return;
+        final res = await showDialog<rust.KeyTransferInstallResult>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => ReceiveKeyPackageDialog(
+            event: event,
+            roomId: room,
+            getWalletMasterHex: () =>
+                widget.getWalletMasterHex?.call() ?? widget.walletMasterHex,
+            onWalletUnlock: widget.onWalletUnlock,
+          ),
+        );
+        if (res != null && mounted) {
+          final masterHex =
+              widget.getWalletMasterHex?.call() ?? widget.walletMasterHex;
+          if (res.installedAuthority &&
+              masterHex != null &&
+              masterHex.isNotEmpty) {
+            try {
+              await rust.walletUnlockSession(masterHex: masterHex);
+            } catch (_) {}
+          }
+          widget.onSessionUnlocked?.call();
+          await _loadOwnDevices();
+          await _loadPeers();
+          if (mounted) {
+            final parts = <String>[
+              if (res.installedAuthority) 'Authority',
+              if (res.installedPeers > 0) '${res.installedPeers} device(s)',
+              if (res.installedKeys > 0) '${res.installedKeys} key(s)',
+            ];
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle,
+                      color: Color(0xFF30D158),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('Installed: ${parts.join(', ')}')),
+                  ],
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        }
+      },
+      onError: (_) {},
+      onDone: () {},
+    );
+  }
+
+  Future<void> _importOfflinePackage() async {
+    final res = await showDialog<rust.KeyTransferInstallResult>(
+      context: context,
+      builder: (_) => ImportOfflineKeyPackageDialog(
+        getWalletMasterHex: () => widget.walletMasterHex,
+        onWalletUnlock: widget.onWalletUnlock,
+      ),
+    );
+    if (res != null && mounted) {
+      final masterHex =
+          widget.getWalletMasterHex?.call() ?? widget.walletMasterHex;
+      if (res.installedAuthority && masterHex != null && masterHex.isNotEmpty) {
+        try {
+          await rust.walletUnlockSession(masterHex: masterHex);
+        } catch (_) {}
+      }
+      widget.onSessionUnlocked?.call();
+      await _loadOwnDevices();
+      await _loadPeers();
+      if (mounted) {
+        final parts = <String>[
+          if (res.installedAuthority) 'Authority',
+          if (res.installedPeers > 0) '${res.installedPeers} device(s)',
+          if (res.installedKeys > 0) '${res.installedKeys} key(s)',
+        ];
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Installed: ${parts.join(', ')}'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _sendKeyPackage(rust.BusPeer peer) async {
+    final room = await _loadAgentRoom();
+    if (!mounted) return;
+    if (room == null || room.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select a Matrix room in the Agent tab first.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => SendKeyPackageDialog(
+        peer: peer,
+        roomId: room,
+        getWalletMasterHex: () => widget.walletMasterHex,
+        onWalletUnlock: widget.onWalletUnlock,
+      ),
+    );
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
@@ -440,8 +743,16 @@ class _DevicesScreenState extends State<DevicesScreen>
           _AuthorityTab(walletMasterHex: widget.walletMasterHex),
           _DevicesTab(
             peers: _peers,
+            ownDevices: _ownDevices,
             loading: _loadingPeers,
-            onRefresh: _loadPeers,
+            registering: _registering,
+            onRefresh: () {
+              _loadPeers();
+              _loadOwnDevices();
+            },
+            onRegisterThisDevice: _registerThisDevice,
+            onImportOffline: _importOfflinePackage,
+            onSendKeys: _sendKeyPackage,
             onRemove: _removePeer,
           ),
         ],
@@ -475,22 +786,90 @@ class _AuthorityTab extends StatelessWidget {
 class _DevicesTab extends StatelessWidget {
   const _DevicesTab({
     required this.peers,
+    required this.ownDevices,
     required this.loading,
+    required this.registering,
     required this.onRefresh,
+    required this.onRegisterThisDevice,
+    required this.onImportOffline,
+    required this.onSendKeys,
     required this.onRemove,
   });
 
   final List<rust.BusPeer> peers;
+  final List<rust.BusOwnDevice> ownDevices;
   final bool loading;
+  final bool registering;
   final VoidCallback onRefresh;
+  final VoidCallback onRegisterThisDevice;
+  final VoidCallback onImportOffline;
+  final Future<void> Function(rust.BusPeer) onSendKeys;
   final Future<void> Function(rust.BusPeer) onRemove;
 
   @override
   Widget build(BuildContext context) {
+    final registeredOwn = ownDevices.where((d) => d.hasCert).firstOrNull;
     return ListView(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'This Device',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: const Color(0xFF8E8E93),
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: onImportOffline,
+                icon: const Icon(Icons.download_outlined, size: 16),
+                label: const Text('Import Package'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ListTile(
+          tileColor: const Color(0xFF2C2C2E),
+          leading: Icon(
+            registeredOwn != null
+                ? Icons.verified_outlined
+                : Icons.devices_other,
+            color: registeredOwn != null
+                ? const Color(0xFF30D158)
+                : const Color(0xFF8E8E93),
+            size: 20,
+          ),
+          title: Text(
+            registeredOwn != null
+                ? registeredOwn.label
+                : 'Not registered with authority',
+            style: const TextStyle(fontSize: 14),
+          ),
+          subtitle: Text(
+            registeredOwn != null
+                ? 'ID: ${registeredOwn.deviceId}'
+                : 'Send a CSR over Matrix to register this device',
+            style: TextStyle(
+              fontSize: 11,
+              fontFamily: registeredOwn != null ? 'monospace' : null,
+              color: const Color(0xFF8E8E93),
+            ),
+          ),
+          trailing: FilledButton.tonal(
+            onPressed: registering ? null : onRegisterThisDevice,
+            child: Text(registeredOwn != null ? 'Re-register' : 'Register'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 8, 8),
           child: Row(
             children: [
               Expanded(
@@ -535,6 +914,7 @@ class _DevicesTab extends StatelessWidget {
             _PeerTile(
               key: ValueKey(peer.deviceId),
               peer: peer,
+              onSendKeys: () => onSendKeys(peer),
               onRemove: () => onRemove(peer),
             ),
         const SizedBox(height: 32),
@@ -546,9 +926,15 @@ class _DevicesTab extends StatelessWidget {
 // ── Registered peer tile ──────────────────────────────────────────────────────
 
 class _PeerTile extends StatelessWidget {
-  const _PeerTile({super.key, required this.peer, required this.onRemove});
+  const _PeerTile({
+    super.key,
+    required this.peer,
+    required this.onSendKeys,
+    required this.onRemove,
+  });
 
   final rust.BusPeer peer;
+  final VoidCallback onSendKeys;
   final VoidCallback onRemove;
 
   /// Hostname + first routable IP from the registration-time snapshot.
@@ -638,13 +1024,24 @@ class _PeerTile extends StatelessWidget {
                 ),
               ],
             ),
-            trailing: TextButton(
-              onPressed: onRemove,
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFFF453A),
-                visualDensity: VisualDensity.compact,
-              ),
-              child: const Text('Remove', style: TextStyle(fontSize: 13)),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.send_outlined, size: 18),
+                  tooltip: 'Send keys / authority',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onSendKeys,
+                ),
+                TextButton(
+                  onPressed: onRemove,
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFFF453A),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Remove', style: TextStyle(fontSize: 13)),
+                ),
+              ],
             ),
           ),
           if (metaMap.isNotEmpty)

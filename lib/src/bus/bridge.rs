@@ -151,6 +151,96 @@ pub fn new_outbound_queue() -> (
     mpsc::unbounded_channel()
 }
 
+// ── Chunk reassembler ─────────────────────────────────────────────────────────
+
+struct ChunkBuffer {
+    v: u8,
+    from: String,
+    to: Option<String>,
+    total: u16,
+    sha256: String,
+    parts: Vec<Option<String>>,
+    received: usize,
+    created: std::time::Instant,
+}
+
+/// Reassembles multi-chunk [`protocol::BusSecureEnvelope`] frames (those with
+/// `chunk: Some(ChunkMeta)`), verifying SHA-256 integrity and expiring
+/// incomplete buffers after 60 seconds.
+struct ChunkReassembler {
+    buffers: std::collections::HashMap<String, ChunkBuffer>,
+}
+
+impl ChunkReassembler {
+    fn new() -> Self {
+        Self {
+            buffers: std::collections::HashMap::new(),
+        }
+    }
+
+    fn push(&mut self, env: protocol::BusSecureEnvelope) -> Option<protocol::Message> {
+        use sha2::{Digest, Sha256};
+
+        let Some(meta) = env.chunk else {
+            return Some(protocol::Message::BusSecure(env));
+        };
+
+        const CHUNK_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+        let now = std::time::Instant::now();
+        self.buffers
+            .retain(|_, b| now.duration_since(b.created) < CHUNK_TTL);
+
+        if meta.total == 0 || meta.seq >= meta.total {
+            return None;
+        }
+
+        let entry = self
+            .buffers
+            .entry(meta.id.clone())
+            .or_insert_with(|| ChunkBuffer {
+                v: env.v,
+                from: env.from.clone(),
+                to: env.to.clone(),
+                total: meta.total,
+                sha256: meta.sha256.clone(),
+                parts: vec![None; meta.total as usize],
+                received: 0,
+                created: now,
+            });
+        if entry.total != meta.total || entry.sha256 != meta.sha256 || entry.from != env.from {
+            return None;
+        }
+        let idx = meta.seq as usize;
+        if entry.parts[idx].is_none() {
+            entry.parts[idx] = Some(env.envelope_b64);
+            entry.received += 1;
+        }
+        if entry.received < entry.total as usize {
+            return None;
+        }
+
+        let done = self.buffers.remove(&meta.id)?;
+        let mut full = String::new();
+        for part in done.parts {
+            full.push_str(&part?);
+        }
+        if hex::encode(Sha256::digest(full.as_bytes())) != done.sha256 {
+            eprintln!(
+                "[p43::bus::bridge] reassembled bus.secure chunk {} sha256 mismatch — dropping",
+                meta.id
+            );
+            return None;
+        }
+        Some(protocol::Message::BusSecure(protocol::BusSecureEnvelope {
+            v: done.v,
+            from: done.from,
+            to: done.to,
+            chunk: None,
+            envelope_b64: full,
+        }))
+    }
+}
+
 // ── Decrypt middleware ────────────────────────────────────────────────────────
 
 /// Spawn the decryption middleware task.
@@ -179,9 +269,10 @@ pub fn spawn_decrypt_middleware(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let dedup = super::transport::dedup::MessageDeduplicator::default();
+        let mut reassembler = ChunkReassembler::new();
         loop {
             let ExternalBusMessage {
-                message: raw_msg,
+                message: incoming_msg,
                 event_id,
             } = match external_rx.recv().await {
                 Ok(ext) => ext,
@@ -190,6 +281,16 @@ pub fn spawn_decrypt_middleware(
                     eprintln!("[p43::bus::bridge] external_rx lagged, dropped {n} messages");
                     continue;
                 }
+            };
+
+            let raw_msg = match incoming_msg {
+                protocol::Message::BusSecure(env) if env.chunk.is_some() => {
+                    match reassembler.push(env) {
+                        Some(reassembled) => reassembled,
+                        None => continue,
+                    }
+                }
+                other => other,
             };
 
             // 1. Drop duplicate outer messages (e.g. same BusSecure envelope arriving via multiple transports)

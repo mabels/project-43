@@ -204,3 +204,51 @@ pub struct KeyOrderPayload {
     /// Ordered list of wallet chain names (`"<fingerprint>-<kind>"`).
     pub order: Vec<String>,
 }
+
+// ── Explicit zeroization on drop ──────────────────────────────────────────────
+
+impl Drop for YubikeyRef {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.pin.zeroize();
+    }
+}
+
+impl Drop for SshKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.private_key.as_mut().zeroize();
+    }
+}
+
+impl Drop for FilePgpKey {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.key_bytes.as_mut().zeroize();
+        self.passphrase.zeroize();
+    }
+}
+
+impl Drop for AuthorityKeyPayload {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.ed25519_scalar.as_mut().zeroize();
+        self.x25519_scalar.as_mut().zeroize();
+    }
+}
+
+impl Drop for DeviceIdPayload {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.ed25519_scalar.as_mut().zeroize();
+        self.x25519_scalar.as_mut().zeroize();
+    }
+}
+
+impl Drop for CertifiedDeviceIdPayload {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        self.ed25519_scalar.as_mut().zeroize();
+        self.x25519_scalar.as_mut().zeroize();
+    }
+}

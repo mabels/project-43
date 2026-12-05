@@ -57,9 +57,7 @@ Future<({String path, bool isOverride})> _resolveStoreDir(
     if (resolved == '~' || resolved.startsWith('~/')) {
       final home = Platform.environment['HOME'];
       if (home != null && home.isNotEmpty) {
-        resolved = resolved == '~'
-            ? home
-            : p.join(home, resolved.substring(2));
+        resolved = resolved == '~' ? home : p.join(home, resolved.substring(2));
       }
     }
     await Directory(resolved).create(recursive: true);
@@ -182,15 +180,12 @@ class _P43AppState extends State<P43App> {
       builder: override == null
           ? null
           : (context, child) => DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: const Color(0xFFFF3B30),
-                    width: 3,
-                  ),
-                ),
-                child: child ?? const SizedBox.shrink(),
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border.all(color: const Color(0xFFFF3B30), width: 3),
               ),
+              child: child ?? const SizedBox.shrink(),
+            ),
       home: _gateKeyConfigured
           ? _RootShell(initiallyLoggedIn: widget.initiallyLoggedIn)
           : GateKeySetupScreen(
@@ -211,6 +206,7 @@ class _RootShell extends StatefulWidget {
 
 class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
   int _tabIndex = 0;
+  int _keysRefreshToken = 0;
   late bool _loggedIn;
   bool _sessionUnlocked = false; // bus/authority session
   String? _walletMasterHex; // wallet master secret (null = locked)
@@ -224,6 +220,8 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
       StreamController<AgentRequest>.broadcast();
   final StreamController<BusCsrEvent> _busCtrl =
       StreamController<BusCsrEvent>.broadcast();
+  final StreamController<BusKeyTransferEvent> _transferCtrl =
+      StreamController<BusKeyTransferEvent>.broadcast();
   final StreamController<void> _sessionLockCtrl =
       StreamController<void>.broadcast();
 
@@ -275,6 +273,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
     _allSub?.cancel();
     _agentCtrl.close();
     _busCtrl.close();
+    _transferCtrl.close();
     _sessionLockCtrl.close();
     _unlockRequestCtrl.close();
     _externalLockCtrl.close();
@@ -325,7 +324,11 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
           _sessionUnlocked = true;
         });
         // Auto-unlock the authority session from the wallet.
-        walletUnlockSession(masterHex: masterHex).catchError((_) {});
+        try {
+          await walletUnlockSession(masterHex: masterHex);
+        } catch (e) {
+          debugPrint('walletUnlockSession failed: $e');
+        }
       }
       return masterHex;
     } catch (e) {
@@ -407,6 +410,8 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
           _agentCtrl.add(msg.event);
         } else if (msg is AppMessage_BusEvent) {
           _busCtrl.add(msg.event);
+        } else if (msg is AppMessage_KeyTransferEvent) {
+          _transferCtrl.add(msg.event);
         } else if (msg is AppMessage_SessionLockRequired) {
           _externalLockCtrl.add(null);
           WindowService.instance.bringToFront();
@@ -506,7 +511,10 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
       body: IndexedStack(
         index: _tabIndex,
         children: [
-          KeyListScreen(walletMasterHex: _walletMasterHex),
+          KeyListScreen(
+            key: ValueKey('keys-$_keysRefreshToken'),
+            walletMasterHex: _walletMasterHex,
+          ),
           AgentScreen(
             agentStream: _agentCtrl.stream,
             onSignRequest: () {
@@ -518,14 +526,19 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
           ),
           DevicesScreen(
             busStream: _busCtrl.stream,
+            transferStream: _transferCtrl.stream,
             sessionLockStream: _sessionLockCtrl.stream,
             unlockRequestStream: _unlockRequestCtrl.stream,
             externalLockStream: _externalLockCtrl.stream,
             onCsrRequest: () {
               if (_tabIndex != 2) setState(() => _tabIndex = 2);
             },
-            onSessionUnlocked: _refreshLockState,
+            onSessionUnlocked: () {
+              setState(() => _keysRefreshToken++);
+              _refreshLockState();
+            },
             walletMasterHex: _walletMasterHex,
+            getWalletMasterHex: () => _walletMasterHex,
             onWalletUnlock: _openUnlockDialog,
           ),
           SettingsScreen(

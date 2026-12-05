@@ -30,6 +30,7 @@ pub mod device_key;
 pub mod list;
 pub mod message;
 pub mod signer;
+pub mod transfer;
 pub mod transport;
 
 // ── Convenience re-exports ────────────────────────────────────────────────────
@@ -53,6 +54,11 @@ pub use message::{
     BusRecipient, MsgPayload,
 };
 pub use signer::BusSigner;
+pub use transfer::{
+    build_transfer_package, unwrap_and_install_transfer_package, AuthorityTransferItem,
+    BuiltTransfer, KeyTransferItem, PeerTransferItem, TransferBag, TransferCekMode,
+    TransferInstallResult, WalletTransferItem,
+};
 #[cfg(feature = "matrix")]
 pub use transport::matrix::MatrixBackend;
 pub use transport::{

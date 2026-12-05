@@ -22,6 +22,8 @@ those rather than duplicate them.
 | 0007 | [Wallet payload layer](0007-wallet-payload-layer.md) | Accepted |
 | 0007 | [Synapse rate-limit tuning](0007-synapse-rate-limit.md) | Accepted |
 | 0008 | [Multi-tier secret retention (auth × TTL × isolation)](0008-multi-tier-secret-retention.md) | Proposed |
+| 0009 | [One-time device key & authority transfer over the bus](0009-device-key-transfer-over-bus.md) | Proposed |
+| 0010 | [Rust-owned wallet session & zero-Dart secret handling](0010-rust-owned-wallet-session.md) | Proposed |
 
 > Note: numbers 0004–0007 are each used twice (two independent ADR streams
 > merged without renumbering). New ADRs continue from 0008.

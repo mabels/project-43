@@ -8,9 +8,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'simple.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `listener_stop_cell`, `locked_msg_queue`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `resolve_secret`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_ssh_public_keys`
+// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_ssh_public_keys`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InProcessAgentState`, `InProcessSession`, `PendingListKeys`, `PendingSign`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `request_identities`, `sign`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `request_identities`, `sign`
 
 /// Initialise tracing.
 ///
@@ -736,6 +736,94 @@ Future<void> mxConfirmVerify({required bool confirmed}) =>
 Future<List<BusOwnDevice>> busListOwnDevices() =>
     RustLib.instance.api.crateApiSimpleBusListOwnDevices();
 
+/// Register this device with the authority over Matrix.
+///
+/// Generates (or loads) a device keypair under `<store>/bus/devices/`, sends a
+/// `BusCsrRequest` to `room_id`, and waits for the authority's `BusCertResponse`
+/// on the active Matrix listener (`mx_listen_all`).  On approval, verifies and
+/// persists the issued `DeviceCert` and `authority.pub`.
+Future<BusOwnDevice> busRegisterDevice({
+  required String roomId,
+  String? label,
+}) => RustLib.instance.api.crateApiSimpleBusRegisterDevice(
+  roomId: roomId,
+  label: label,
+);
+
+Future<KeyTransferSendResult> busSendKeyPackage({
+  required String roomId,
+  required String peerDeviceId,
+  required bool includeAuthority,
+  required bool includePeers,
+  required List<String> keyFingerprints,
+  required List<String> walletChainSpecs,
+  String? walletMasterHex,
+  required String cekMode,
+  String? cekKeyFingerprint,
+}) => RustLib.instance.api.crateApiSimpleBusSendKeyPackage(
+  roomId: roomId,
+  peerDeviceId: peerDeviceId,
+  includeAuthority: includeAuthority,
+  includePeers: includePeers,
+  keyFingerprints: keyFingerprints,
+  walletChainSpecs: walletChainSpecs,
+  walletMasterHex: walletMasterHex,
+  cekMode: cekMode,
+  cekKeyFingerprint: cekKeyFingerprint,
+);
+
+/// Unwrap and install a previously received [`BusKeyTransferPackage`] using the
+/// provided one-time transfer key (QR/Clipboard) and/or OpenPGP passphrase.
+///
+/// Consumes the pending package from memory (one-time) and sends a
+/// `BusKeyTransferAck` back over Matrix.
+Future<KeyTransferInstallResult> busAcceptKeyPackage({
+  required String roomId,
+  required String transferId,
+  String? transferKeyB64,
+  String? openpgpPassphrase,
+  String? walletMasterHex,
+}) => RustLib.instance.api.crateApiSimpleBusAcceptKeyPackage(
+  roomId: roomId,
+  transferId: transferId,
+  transferKeyB64: transferKeyB64,
+  openpgpPassphrase: openpgpPassphrase,
+  walletMasterHex: walletMasterHex,
+);
+
+/// Build an encrypted key-transfer package for offline copy/paste delivery
+/// (does not require Matrix or an unlocked authority session).
+Future<OfflineKeyPackageResult> busExportOfflineKeyPackage({
+  required bool includeAuthority,
+  required bool includePeers,
+  required List<String> keyFingerprints,
+  required List<String> walletChainSpecs,
+  String? walletMasterHex,
+  required String cekMode,
+  String? cekKeyFingerprint,
+}) => RustLib.instance.api.crateApiSimpleBusExportOfflineKeyPackage(
+  includeAuthority: includeAuthority,
+  includePeers: includePeers,
+  keyFingerprints: keyFingerprints,
+  walletChainSpecs: walletChainSpecs,
+  walletMasterHex: walletMasterHex,
+  cekMode: cekMode,
+  cekKeyFingerprint: cekKeyFingerprint,
+);
+
+/// Unwrap and install an offline copy/pasted key-transfer package JSON.
+Future<KeyTransferInstallResult> busImportOfflineKeyPackage({
+  required String packageJson,
+  String? transferKeyB64,
+  String? openpgpPassphrase,
+  String? walletMasterHex,
+}) => RustLib.instance.api.crateApiSimpleBusImportOfflineKeyPackage(
+  packageJson: packageJson,
+  transferKeyB64: transferKeyB64,
+  openpgpPassphrase: openpgpPassphrase,
+  walletMasterHex: walletMasterHex,
+);
+
 /// List all peer certs registered under `<store>/bus/peers/`.
 Future<List<BusPeer>> busListPeers() =>
     RustLib.instance.api.crateApiSimpleBusListPeers();
@@ -978,6 +1066,11 @@ sealed class AppMessage with _$AppMessage {
   const factory AppMessage.busEvent({required BusCsrEvent event}) =
       AppMessage_BusEvent;
 
+  /// An incoming key/authority transfer package for this device.
+  const factory AppMessage.keyTransferEvent({
+    required BusKeyTransferEvent event,
+  }) = AppMessage_KeyTransferEvent;
+
   /// A `BusSecure` message arrived but the authority session is locked.
   /// The UI should navigate to Devices → Authority so the user can unlock.
   const factory AppMessage.sessionLockRequired() =
@@ -1046,6 +1139,54 @@ class BusCsrEvent {
           deviceId == other.deviceId &&
           csrB64 == other.csrB64 &&
           meta == other.meta;
+}
+
+/// An incoming encrypted key-transfer package received over the bus.
+class BusKeyTransferEvent {
+  final String transferId;
+  final String senderDeviceId;
+  final String recipientDeviceId;
+  final BigInt expiresAt;
+  final String cekProtector;
+  final bool includeAuthority;
+  final int peerCount;
+  final List<String> keyLabels;
+
+  const BusKeyTransferEvent({
+    required this.transferId,
+    required this.senderDeviceId,
+    required this.recipientDeviceId,
+    required this.expiresAt,
+    required this.cekProtector,
+    required this.includeAuthority,
+    required this.peerCount,
+    required this.keyLabels,
+  });
+
+  @override
+  int get hashCode =>
+      transferId.hashCode ^
+      senderDeviceId.hashCode ^
+      recipientDeviceId.hashCode ^
+      expiresAt.hashCode ^
+      cekProtector.hashCode ^
+      includeAuthority.hashCode ^
+      peerCount.hashCode ^
+      keyLabels.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BusKeyTransferEvent &&
+          runtimeType == other.runtimeType &&
+          transferId == other.transferId &&
+          senderDeviceId == other.senderDeviceId &&
+          recipientDeviceId == other.recipientDeviceId &&
+          expiresAt == other.expiresAt &&
+          cekProtector == other.cekProtector &&
+          includeAuthority == other.includeAuthority &&
+          peerCount == other.peerCount &&
+          keyLabels == other.keyLabels;
 }
 
 /// Summary of a locally-owned device key (own side).
@@ -1264,6 +1405,63 @@ class KeySealStatus {
           hasCard == other.hasCard;
 }
 
+/// Summary of what was installed after accepting a key-transfer package.
+class KeyTransferInstallResult {
+  final bool installedAuthority;
+  final int installedPeers;
+  final int installedKeys;
+
+  const KeyTransferInstallResult({
+    required this.installedAuthority,
+    required this.installedPeers,
+    required this.installedKeys,
+  });
+
+  @override
+  int get hashCode =>
+      installedAuthority.hashCode ^
+      installedPeers.hashCode ^
+      installedKeys.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeyTransferInstallResult &&
+          runtimeType == other.runtimeType &&
+          installedAuthority == other.installedAuthority &&
+          installedPeers == other.installedPeers &&
+          installedKeys == other.installedKeys;
+}
+
+/// Result returned to the UI after sending a key-transfer package over the bus.
+class KeyTransferSendResult {
+  final String transferId;
+  final BigInt expiresAt;
+
+  /// One-time base64 transfer key for QR / Clipboard delivery (`None` when
+  /// `cek_mode == "openpgp"` only).
+  final String? transferKeyB64;
+
+  const KeyTransferSendResult({
+    required this.transferId,
+    required this.expiresAt,
+    this.transferKeyB64,
+  });
+
+  @override
+  int get hashCode =>
+      transferId.hashCode ^ expiresAt.hashCode ^ transferKeyB64.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeyTransferSendResult &&
+          runtimeType == other.runtimeType &&
+          transferId == other.transferId &&
+          expiresAt == other.expiresAt &&
+          transferKeyB64 == other.transferKeyB64;
+}
+
 class MxDeviceInfo {
   final String deviceId;
   final String displayName;
@@ -1360,6 +1558,43 @@ sealed class MxVerifyEvent with _$MxVerifyEvent {
   const factory MxVerifyEvent.done() = MxVerifyEvent_Done;
   const factory MxVerifyEvent.cancelled({required String reason}) =
       MxVerifyEvent_Cancelled;
+}
+
+/// Result returned when building an offline (copy/paste) key-transfer package.
+class OfflineKeyPackageResult {
+  final String transferId;
+  final BigInt expiresAt;
+
+  /// Serialized `BusKeyTransferPackage` JSON to copy/paste to the target device.
+  final String packageJson;
+
+  /// One-time base64 transfer key for QR / Clipboard delivery (`None` when
+  /// `cek_mode == "openpgp"` only).
+  final String? transferKeyB64;
+
+  const OfflineKeyPackageResult({
+    required this.transferId,
+    required this.expiresAt,
+    required this.packageJson,
+    this.transferKeyB64,
+  });
+
+  @override
+  int get hashCode =>
+      transferId.hashCode ^
+      expiresAt.hashCode ^
+      packageJson.hashCode ^
+      transferKeyB64.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OfflineKeyPackageResult &&
+          runtimeType == other.runtimeType &&
+          transferId == other.transferId &&
+          expiresAt == other.expiresAt &&
+          packageJson == other.packageJson &&
+          transferKeyB64 == other.transferKeyB64;
 }
 
 /// Key identity returned by [`get_ssh_key_details`].

@@ -37,6 +37,9 @@ use super::{
 /// Anything that can be an ECDH *recipient* in a [`BusEnvelope`].
 pub trait BusRecipient {
     fn recipient_ecdh_pub(&self) -> [u8; 32];
+    fn recipient_device_id(&self) -> Option<String> {
+        None
+    }
 }
 
 impl BusRecipient for CertPayload {
@@ -44,6 +47,13 @@ impl BusRecipient for CertPayload {
         self.ecdh_pubkey[..]
             .try_into()
             .expect("ecdh_pubkey must be 32 bytes")
+    }
+    fn recipient_device_id(&self) -> Option<String> {
+        if self.device_id.is_empty() {
+            None
+        } else {
+            Some(self.device_id.clone())
+        }
     }
 }
 
@@ -228,6 +238,8 @@ pub fn seal_protocol_message(
         crate::protocol::BusSecureEnvelope {
             v: 1,
             from: hex::encode(sender_key.fingerprint()),
+            to: recipient.recipient_device_id(),
+            chunk: None,
             envelope_b64: B64.encode(&envelope_bytes),
         },
     ))

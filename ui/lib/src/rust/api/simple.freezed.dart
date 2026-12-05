@@ -408,12 +408,13 @@ extension AppMessagePatterns on AppMessage {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( AppMessage_AgentEvent value)?  agentEvent,TResult Function( AppMessage_BusEvent value)?  busEvent,TResult Function( AppMessage_SessionLockRequired value)?  sessionLockRequired,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( AppMessage_AgentEvent value)?  agentEvent,TResult Function( AppMessage_BusEvent value)?  busEvent,TResult Function( AppMessage_KeyTransferEvent value)?  keyTransferEvent,TResult Function( AppMessage_SessionLockRequired value)?  sessionLockRequired,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case AppMessage_AgentEvent() when agentEvent != null:
 return agentEvent(_that);case AppMessage_BusEvent() when busEvent != null:
-return busEvent(_that);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
+return busEvent(_that);case AppMessage_KeyTransferEvent() when keyTransferEvent != null:
+return keyTransferEvent(_that);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
 return sessionLockRequired(_that);case _:
   return orElse();
 
@@ -432,12 +433,13 @@ return sessionLockRequired(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( AppMessage_AgentEvent value)  agentEvent,required TResult Function( AppMessage_BusEvent value)  busEvent,required TResult Function( AppMessage_SessionLockRequired value)  sessionLockRequired,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( AppMessage_AgentEvent value)  agentEvent,required TResult Function( AppMessage_BusEvent value)  busEvent,required TResult Function( AppMessage_KeyTransferEvent value)  keyTransferEvent,required TResult Function( AppMessage_SessionLockRequired value)  sessionLockRequired,}){
 final _that = this;
 switch (_that) {
 case AppMessage_AgentEvent():
 return agentEvent(_that);case AppMessage_BusEvent():
-return busEvent(_that);case AppMessage_SessionLockRequired():
+return busEvent(_that);case AppMessage_KeyTransferEvent():
+return keyTransferEvent(_that);case AppMessage_SessionLockRequired():
 return sessionLockRequired(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
@@ -452,12 +454,13 @@ return sessionLockRequired(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( AppMessage_AgentEvent value)?  agentEvent,TResult? Function( AppMessage_BusEvent value)?  busEvent,TResult? Function( AppMessage_SessionLockRequired value)?  sessionLockRequired,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( AppMessage_AgentEvent value)?  agentEvent,TResult? Function( AppMessage_BusEvent value)?  busEvent,TResult? Function( AppMessage_KeyTransferEvent value)?  keyTransferEvent,TResult? Function( AppMessage_SessionLockRequired value)?  sessionLockRequired,}){
 final _that = this;
 switch (_that) {
 case AppMessage_AgentEvent() when agentEvent != null:
 return agentEvent(_that);case AppMessage_BusEvent() when busEvent != null:
-return busEvent(_that);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
+return busEvent(_that);case AppMessage_KeyTransferEvent() when keyTransferEvent != null:
+return keyTransferEvent(_that);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
 return sessionLockRequired(_that);case _:
   return null;
 
@@ -475,11 +478,12 @@ return sessionLockRequired(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( AgentRequest event)?  agentEvent,TResult Function( BusCsrEvent event)?  busEvent,TResult Function()?  sessionLockRequired,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( AgentRequest event)?  agentEvent,TResult Function( BusCsrEvent event)?  busEvent,TResult Function( BusKeyTransferEvent event)?  keyTransferEvent,TResult Function()?  sessionLockRequired,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case AppMessage_AgentEvent() when agentEvent != null:
 return agentEvent(_that.event);case AppMessage_BusEvent() when busEvent != null:
-return busEvent(_that.event);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
+return busEvent(_that.event);case AppMessage_KeyTransferEvent() when keyTransferEvent != null:
+return keyTransferEvent(_that.event);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
 return sessionLockRequired();case _:
   return orElse();
 
@@ -498,11 +502,12 @@ return sessionLockRequired();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( AgentRequest event)  agentEvent,required TResult Function( BusCsrEvent event)  busEvent,required TResult Function()  sessionLockRequired,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( AgentRequest event)  agentEvent,required TResult Function( BusCsrEvent event)  busEvent,required TResult Function( BusKeyTransferEvent event)  keyTransferEvent,required TResult Function()  sessionLockRequired,}) {final _that = this;
 switch (_that) {
 case AppMessage_AgentEvent():
 return agentEvent(_that.event);case AppMessage_BusEvent():
-return busEvent(_that.event);case AppMessage_SessionLockRequired():
+return busEvent(_that.event);case AppMessage_KeyTransferEvent():
+return keyTransferEvent(_that.event);case AppMessage_SessionLockRequired():
 return sessionLockRequired();}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -517,11 +522,12 @@ return sessionLockRequired();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( AgentRequest event)?  agentEvent,TResult? Function( BusCsrEvent event)?  busEvent,TResult? Function()?  sessionLockRequired,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( AgentRequest event)?  agentEvent,TResult? Function( BusCsrEvent event)?  busEvent,TResult? Function( BusKeyTransferEvent event)?  keyTransferEvent,TResult? Function()?  sessionLockRequired,}) {final _that = this;
 switch (_that) {
 case AppMessage_AgentEvent() when agentEvent != null:
 return agentEvent(_that.event);case AppMessage_BusEvent() when busEvent != null:
-return busEvent(_that.event);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
+return busEvent(_that.event);case AppMessage_KeyTransferEvent() when keyTransferEvent != null:
+return keyTransferEvent(_that.event);case AppMessage_SessionLockRequired() when sessionLockRequired != null:
 return sessionLockRequired();case _:
   return null;
 
@@ -669,6 +675,74 @@ class _$AppMessage_BusEventCopyWithImpl<$Res>
   return _then(AppMessage_BusEvent(
 event: null == event ? _self.event : event // ignore: cast_nullable_to_non_nullable
 as BusCsrEvent,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class AppMessage_KeyTransferEvent extends AppMessage {
+  const AppMessage_KeyTransferEvent({required this.event}): super._();
+  
+
+ final  BusKeyTransferEvent event;
+
+/// Create a copy of AppMessage
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$AppMessage_KeyTransferEventCopyWith<AppMessage_KeyTransferEvent> get copyWith => _$AppMessage_KeyTransferEventCopyWithImpl<AppMessage_KeyTransferEvent>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AppMessage_KeyTransferEvent&&(identical(other.event, event) || other.event == event));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,event);
+}
+
+@override
+String toString() {
+    return 'AppMessage.keyTransferEvent(event: $event)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $AppMessage_KeyTransferEventCopyWith<$Res> implements $AppMessageCopyWith<$Res> {
+  factory $AppMessage_KeyTransferEventCopyWith(AppMessage_KeyTransferEvent value, $Res Function(AppMessage_KeyTransferEvent) _then) = _$AppMessage_KeyTransferEventCopyWithImpl;
+@useResult
+$Res call({
+ BusKeyTransferEvent event
+});
+
+
+
+
+}
+/// @nodoc
+class _$AppMessage_KeyTransferEventCopyWithImpl<$Res>
+    implements $AppMessage_KeyTransferEventCopyWith<$Res> {
+  _$AppMessage_KeyTransferEventCopyWithImpl(this._self, this._then);
+
+  final AppMessage_KeyTransferEvent _self;
+  final $Res Function(AppMessage_KeyTransferEvent) _then;
+
+/// Create a copy of AppMessage
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? event = null,}) {
+  return _then(AppMessage_KeyTransferEvent(
+event: null == event ? _self.event : event // ignore: cast_nullable_to_non_nullable
+as BusKeyTransferEvent,
   ));
 }
 

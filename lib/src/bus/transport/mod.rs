@@ -82,6 +82,13 @@ pub trait TransportBackend: Send + Sync {
     /// Watch the backend's connection state reactively.
     fn watch_state(&self) -> watch::Receiver<BackendState>;
 
+    /// Maximum serialized frame size (in bytes) this backend accepts in a
+    /// single `send()` call.  Defaults to 4 MiB; Matrix overrides this to
+    /// 40_000 bytes (safe margin below Matrix's 65,536-byte event limit).
+    fn max_frame_bytes(&self) -> usize {
+        4 * 1024 * 1024
+    }
+
     /// Send a serialized protocol message frame over this transport.
     /// Returns a transport-specific tracking ID (e.g. Matrix event ID or local sequence ID).
     async fn send(&self, raw_frame: &str) -> anyhow::Result<String>;
@@ -91,6 +98,87 @@ pub trait TransportBackend: Send + Sync {
     async fn redact(&self, _event_id: &str) -> anyhow::Result<()> {
         Ok(())
     }
+}
+
+/// Overhead budget for `BusSecureEnvelope` JSON fields + `ChunkMeta` (excluding `envelope`).
+const CHUNK_JSON_OVERHEAD: usize = 320;
+
+/// Split `raw_frame` into one or more frames each `<= max_frame_bytes`.
+///
+/// - If `raw_frame.len() <= max_frame_bytes`, returns `[raw_frame]` unchanged
+///   (no `chunk` attribute in JSON).
+/// - If `raw_frame` is a `BusSecure` envelope exceeding `max_frame_bytes`,
+///   slices its pure-ASCII base64 `envelope` string in a single pass and
+///   attaches `chunk: Some(ChunkMeta { .. })` to each frame.
+pub fn split_into_chunks(raw_frame: &str, max_frame_bytes: usize) -> anyhow::Result<Vec<String>> {
+    use sha2::{Digest, Sha256};
+
+    if raw_frame.len() <= max_frame_bytes {
+        return Ok(vec![raw_frame.to_string()]);
+    }
+
+    let msg = crate::protocol::Message::from_json(raw_frame)?;
+    let crate::protocol::Message::BusSecure(env) = msg else {
+        anyhow::bail!(
+            "frame of type {} ({} bytes) exceeds max_frame_bytes ({})",
+            msg.type_name(),
+            raw_frame.len(),
+            max_frame_bytes
+        );
+    };
+
+    let max_slice = max_frame_bytes.saturating_sub(CHUNK_JSON_OVERHEAD).max(64);
+    let sha256 = hex::encode(Sha256::digest(env.envelope_b64.as_bytes()));
+    let id = uuid::Uuid::new_v4().to_string();
+
+    // `env.envelope_b64` is pure-ASCII base64, so slicing on byte boundaries is exact.
+    let bytes = env.envelope_b64.as_bytes();
+    let slices: Vec<&str> = bytes
+        .chunks(max_slice)
+        .map(|s| std::str::from_utf8(s).expect("base64 envelope is ASCII"))
+        .collect();
+    let total = u16::try_from(slices.len())
+        .map_err(|_| anyhow::anyhow!("envelope too large to chunk ({} chunks)", slices.len()))?;
+
+    let mut out = Vec::with_capacity(slices.len());
+    for (i, slice) in slices.into_iter().enumerate() {
+        let frame = crate::protocol::Message::BusSecure(crate::protocol::BusSecureEnvelope {
+            v: env.v,
+            from: env.from.clone(),
+            to: env.to.clone(),
+            chunk: Some(crate::protocol::ChunkMeta {
+                id: id.clone(),
+                seq: i as u16,
+                total,
+                sha256: sha256.clone(),
+            }),
+            envelope_b64: slice.to_owned(),
+        });
+        out.push(frame.to_json()?);
+    }
+    Ok(out)
+}
+
+async fn send_chunked_with_cb<F>(
+    backend: &dyn TransportBackend,
+    raw_frame: &str,
+    on_chunk_sent: F,
+) -> anyhow::Result<String>
+where
+    F: Fn(&str),
+{
+    let chunks = split_into_chunks(raw_frame, backend.max_frame_bytes())?;
+    let mut last_id = String::new();
+    for chunk in chunks {
+        let id = backend.send(&chunk).await?;
+        on_chunk_sent(&id);
+        last_id = id;
+    }
+    Ok(last_id)
+}
+
+async fn send_chunked(backend: &dyn TransportBackend, raw_frame: &str) -> anyhow::Result<String> {
+    send_chunked_with_cb(backend, raw_frame, |_| {}).await
 }
 
 // ── TransportRouter ───────────────────────────────────────────────────────────
@@ -259,9 +347,10 @@ impl TransportRouter {
             // Fallback: if preferred backend is explicitly given, attempt it directly
             if let Some(pref) = preferred_backend {
                 if let Some(b) = self.backends.iter().find(|b| b.name() == pref) {
-                    let id = b.send(raw_frame).await?;
-                    on_sent(&id, b.name());
-                    return Ok((id, b.name()));
+                    let name = b.name();
+                    let id = send_chunked_with_cb(b.as_ref(), raw_frame, |cid| on_sent(cid, name))
+                        .await?;
+                    return Ok((id, name));
                 }
             }
             anyhow::bail!("no transport backends available");
@@ -269,9 +358,9 @@ impl TransportRouter {
 
         if available.len() == 1 {
             let b = &available[0];
-            let id = b.send(raw_frame).await?;
-            on_sent(&id, b.name());
-            return Ok((id, b.name()));
+            let name = b.name();
+            let id = send_chunked_with_cb(b.as_ref(), raw_frame, |cid| on_sent(cid, name)).await?;
+            return Ok((id, name));
         }
 
         let on_sent = Arc::new(on_sent);
@@ -285,13 +374,17 @@ impl TransportRouter {
             let tx = first_tx.clone();
             let on_sent_cb = Arc::clone(&on_sent);
             tokio::spawn(async move {
-                match backend.send(&frame).await {
+                match send_chunked_with_cb(backend.as_ref(), &frame, |cid| on_sent_cb(cid, name))
+                    .await
+                {
                     Ok(id) => {
-                        on_sent_cb(&id, name);
                         let _ = tx.send((id, name)).await;
                     }
                     Err(e) => {
-                        eprintln!("[p43::transport] parallel send on {name} failed: {e}");
+                        eprintln!(
+                            "[p43::transport] parallel send on {name} failed ({} bytes): {e:#}",
+                            frame.len()
+                        );
                     }
                 }
             });
@@ -314,7 +407,7 @@ impl TransportRouter {
         // 1. Try preferred backend first if specified.
         if let Some(pref) = preferred_backend {
             if let Some(b) = self.backends.iter().find(|b| b.name() == pref) {
-                match b.send(raw_frame).await {
+                match send_chunked(b.as_ref(), raw_frame).await {
                     Ok(id) => return Ok((id, b.name())),
                     Err(e) => {
                         eprintln!(
@@ -332,7 +425,7 @@ impl TransportRouter {
                 continue;
             }
             if b.is_available() {
-                match b.send(raw_frame).await {
+                match send_chunked(b.as_ref(), raw_frame).await {
                     Ok(id) => return Ok((id, b.name())),
                     Err(e) => {
                         eprintln!("[p43::transport] backend {} send failed: {e}", b.name());
@@ -689,6 +782,8 @@ mod tests {
         let raw_msg = Message::BusSecure(BusSecureEnvelope {
             v: 1,
             from: "dev".into(),
+            to: None,
+            chunk: None,
             envelope_b64: "ENVELOPE_LOCKED_TEST".into(),
         });
 

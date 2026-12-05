@@ -181,12 +181,16 @@ mod tests {
         let env1 = Message::BusSecure(BusSecureEnvelope {
             v: 1,
             from: "dev1".into(),
+            to: None,
+            chunk: None,
             envelope_b64: "AAAA_CIPHERTEXT_1".into(),
         });
 
         let env2 = Message::BusSecure(BusSecureEnvelope {
             v: 1,
             from: "dev1".into(),
+            to: None,
+            chunk: None,
             envelope_b64: "BBBB_CIPHERTEXT_2".into(),
         });
 

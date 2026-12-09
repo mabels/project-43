@@ -18,7 +18,7 @@ p43            = { path = "../lib" }
 clap           = { version = "4", features = ["derive", "env"] }
 anyhow         = "1"
 rpassword      = "7"
-dirs           = "6.0.0"
+dirs           = "7.0.0"
 ssh-agent-lib  = "0.5"
 ssh-key        = { version = "0.6", features = ["alloc", "ed25519", "ecdsa"] }
 signature      = { version = "2", features = ["alloc"] }

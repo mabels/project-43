@@ -6,7 +6,7 @@ import 'package:p43/src/rust/api/simple.dart' as rust;
 import 'package:p43/src/services/nfc_card_service.dart';
 import 'key_export_sheet.dart';
 
-/// Subkey / slot detail sheet — used for both `pgp-key` and `yubikey-ref`.
+/// Subkey / slot detail sheet — used for both `pgp-key` and `yubikey-gpg`.
 ///
 /// Shows: UID/label header + algo badge, subkeys/slots section, OpenSSH key
 /// for the selected subkey, optional armored OpenPGP public key, and Remove.
@@ -22,7 +22,7 @@ class PgpKeyDetailSheet extends StatefulWidget {
   final String walletMasterHex;
   final String chainName;
 
-  /// `"pgp-key"` or `"yubikey-ref"`.
+  /// `"pgp-key"` or `"yubikey-gpg"`.
   final String kind;
   final VoidCallback onRemoved;
 
@@ -45,7 +45,7 @@ class _PgpKeyDetailSheetState extends State<PgpKeyDetailSheet> {
   Future<void> _load() async {
     try {
       final rust.WalletPgpKeyInfo info;
-      if (widget.kind == 'yubikey-ref') {
+      if (widget.kind == 'yubikey-gpg') {
         if (Platform.isIOS) {
           info = await NfcCardService.instance.runWithCard(
             () => rust.walletGetYubikeyInfo(

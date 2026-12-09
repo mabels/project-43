@@ -3,15 +3,15 @@
 //! - [`KeyCredential`]: SSH agent operations (auth slot sign, pubkey).
 //! - [`PgpCredential`]: OpenPGP operations (sign, decrypt, sign-encrypt).
 //!
-//! [`YubikeyRef`] implements both — the same card_id + PIN covers all slots.
+//! [`YubikeyGpgRef`] implements both — the same card_id + PIN covers all slots.
 
 use anyhow::{bail, Context, Result};
 
-use super::entry::{FilePgpKey, KeySlot, SshKey, YubikeyRef};
+use super::entry::{Fido2Key, FilePgpKey, KeySlot, SshKey, YubikeyGpgRef};
 
 // ── Trait ─────────────────────────────────────────────────────────────────────
 
-/// Uniform interface over [`YubikeyRef`] (card-backed) and [`SshKey`] (soft).
+/// Uniform interface over [`YubikeyGpgRef`] (card-backed) and [`SshKey`] (soft).
 ///
 /// Both `pubkey_bytes` and `pubkey_openssh_string` return **SSH wire-format**
 /// data for the Auth slot so callers can treat the two key types uniformly.
@@ -19,7 +19,7 @@ pub trait KeyCredential {
     /// SSH wire-format public key bytes for the Auth slot.
     ///
     /// For `SshKey`  : derived from the stored private key.
-    /// For `YubikeyRef`: read live from the connected card (Auth slot only;
+    /// For `YubikeyGpgRef`: read live from the connected card (Auth slot only;
     ///   non-Auth slots bail — they are OpenPGP-specific).
     fn pubkey_bytes(&self, slot: KeySlot) -> Result<Vec<u8>>;
 
@@ -41,7 +41,7 @@ pub trait KeyCredential {
     /// Sign `data` using the Auth slot and return SSH agent wire-format bytes.
     ///
     /// For `SshKey`   : in-memory sign using the stored private key.
-    /// For `YubikeyRef`: opens the card, verifies the stored PIN, and signs
+    /// For `YubikeyGpgRef`: opens the card, verifies the stored PIN, and signs
     ///   via the authentication slot.
     fn sign(&self, data: &[u8]) -> Result<Vec<u8>>;
 
@@ -95,12 +95,38 @@ impl KeyCredential for SshKey {
     }
 }
 
-// ── YubikeyRef impl ───────────────────────────────────────────────────────────
+// ── Fido2Key impl ─────────────────────────────────────────────────────────────
+//
+// Software authenticator: produces OpenSSH `sk-*` assertions from the stored
+// Ed25519 seed.  See [`crate::fido2`] and ADR 0011.
+
+#[cfg(feature = "ssh")]
+impl KeyCredential for Fido2Key {
+    fn pubkey_bytes(&self, slot: KeySlot) -> Result<Vec<u8>> {
+        match slot {
+            KeySlot::Auth => Ok(self.public_key.to_vec()),
+            KeySlot::Sign | KeySlot::Enc => {
+                bail!("Fido2Key has no {:?} slot — only Auth is available", slot)
+            }
+        }
+    }
+
+    fn comment(&self) -> &str {
+        &self.comment
+    }
+
+    fn sign(&self, data: &[u8]) -> Result<Vec<u8>> {
+        let auth = crate::fido2::SoftwareFido2::from_seed(&self.application, &self.ed25519_seed)?;
+        auth.sign(data, true, 0)
+    }
+}
+
+// ── YubikeyGpgRef impl ───────────────────────────────────────────────────────────
 //
 // Requires the `pcsc` feature — card operations via PC/SC.
 
 #[cfg(feature = "pcsc")]
-impl KeyCredential for YubikeyRef {
+impl KeyCredential for YubikeyGpgRef {
     fn pubkey_bytes(&self, slot: KeySlot) -> Result<Vec<u8>> {
         use openpgp_card::ocard::KeyType;
         use openpgp_card_rpgp::CardSlot;
@@ -109,7 +135,7 @@ impl KeyCredential for YubikeyRef {
         // Only the Auth slot makes sense in SSH wire format.
         anyhow::ensure!(
             slot == KeySlot::Auth,
-            "YubikeyRef::pubkey_bytes only supports the Auth slot for SSH; \
+            "YubikeyGpgRef::pubkey_bytes only supports the Auth slot for SSH; \
              use a PGP path for Sign/Enc"
         );
 
@@ -143,7 +169,7 @@ impl KeyCredential for YubikeyRef {
 
 // ── PgpCredential trait ───────────────────────────────────────────────────────
 
-/// Uniform OpenPGP interface over [`FilePgpKey`] (soft) and [`YubikeyRef`] (card).
+/// Uniform OpenPGP interface over [`FilePgpKey`] (soft) and [`YubikeyGpgRef`] (card).
 ///
 /// Both use the same call surface; the impl picks the right underlying path.
 /// Recipients / signers are passed as armored public-key bytes so callers
@@ -194,12 +220,12 @@ impl PgpCredential for FilePgpKey {
     }
 }
 
-// ── YubikeyRef PgpCredential impl ─────────────────────────────────────────────
+// ── YubikeyGpgRef PgpCredential impl ─────────────────────────────────────────────
 //
 // Requires the `pcsc` feature.
 
 #[cfg(feature = "pcsc")]
-impl PgpCredential for YubikeyRef {
+impl PgpCredential for YubikeyGpgRef {
     fn pgp_pubkey_armored(&self) -> Result<String> {
         // Read the sign-slot public key from the card and export it as a
         // minimal armored public cert.

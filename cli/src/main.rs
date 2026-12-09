@@ -1,6 +1,7 @@
 mod bus_cmd;
 mod chain_cmd;
 mod device_id_cmd;
+mod fido_agent_cmd;
 mod gate_key_cmd;
 mod kdbx_cmd;
 mod key_mgmt;
@@ -15,6 +16,7 @@ use bus_cmd::subcmd::BusCmd;
 use chain_cmd::subcmd::ChainCmd;
 use clap::{Parser, Subcommand};
 use device_id_cmd::subcmd::DeviceIdCmd;
+use fido_agent_cmd::subcmd::FidoAgentArgs;
 use gate_key_cmd::subcmd::GateKeyCmd;
 use kdbx_cmd::subcmd::KdbxCmd;
 use key_mgmt::subcmd::KeyCmd;
@@ -75,6 +77,9 @@ enum Command {
 
     /// SSH agent — expose a key over the OpenSSH agent protocol
     SshAgent(SshAgentArgs),
+
+    /// FIDO2 agent — expose a CTAP2 authenticator (stdio transport for now)
+    FidoAgent(FidoAgentArgs),
 
     /// Matrix — login, send messages, listen for messages
     #[command(subcommand)]
@@ -153,6 +158,10 @@ fn main() -> Result<()> {
                 .build()?;
             rt.block_on(async { p43::telemetry::init(&cli.otel_endpoint) })?;
             ssh_agent_cmd::run(args, &store_dir, soft_key, passphrase, pin, &rt)
+        }
+        Command::FidoAgent(args) => {
+            p43::telemetry::init("")?;
+            fido_agent_cmd::run(args)
         }
         Command::Matrix(cmd) => {
             let rt = tokio::runtime::Builder::new_multi_thread()

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:p43/src/rust/api/simple.dart' as rust;
+import '../../services/settings_service.dart';
 import 'credential_detail_sheet.dart';
 import 'pgp_key_detail_sheet.dart';
 
 /// The Credentials tab on the Keys page.
 ///
-/// Shows wallet entries (yubikey-ref, ssh-key) when the wallet is unlocked.
+/// Shows wallet entries (yubikey-gpg, ssh-key) when the wallet is unlocked.
 /// If locked, shows an unlock prompt.
 class CredentialsTab extends StatefulWidget {
   /// Non-null = wallet is unlocked; the value is the master hex.
@@ -35,6 +36,18 @@ class _CredentialsTabState extends State<CredentialsTab> {
   void initState() {
     super.initState();
     if (widget.walletMasterHex != null) _load();
+    // Refresh card names when they are edited in Settings.
+    SettingsService.instance.addListener(_onSettingsChanged);
+  }
+
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    SettingsService.instance.removeListener(_onSettingsChanged);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -64,6 +77,24 @@ class _CredentialsTabState extends State<CredentialsTab> {
     }
   }
 
+  Future<void> _toggle(String chainName, bool enabled) async {
+    final master = widget.walletMasterHex;
+    if (master == null) return;
+    try {
+      await rust.walletSetKeyEnabled(
+        chainName: chainName,
+        enabled: enabled,
+        masterHex: master,
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to update key: $e')));
+    }
+  }
+
   Future<void> _onReorderItem(int oldIndex, int newIndex) async {
     final entries = _entries;
     if (entries == null || widget.walletMasterHex == null) return;
@@ -83,9 +114,9 @@ class _CredentialsTabState extends State<CredentialsTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _entries = previous);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to save key order: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to save key order: $e')));
     }
   }
 
@@ -178,11 +209,13 @@ class _CredentialsTabState extends State<CredentialsTab> {
       );
     }
 
-    // Compute 1-based SSH agent order for SSH-emitted entries (ssh-key, yubikey-ref).
+    // Compute 1-based SSH agent order for SSH-emitted entries (ssh-key, yubikey-gpg).
     final sshOrderByChain = <String, int>{};
     var sshRank = 0;
     for (final e in entries) {
-      if (e.kind == 'ssh-key' || e.kind == 'yubikey-ref') {
+      if (e.kind == 'ssh-key' ||
+          e.kind == 'fido2-key' ||
+          e.kind == 'yubikey-gpg') {
         sshRank += 1;
         sshOrderByChain[e.chainName] = sshRank;
       }
@@ -217,7 +250,16 @@ class _CredentialsTabState extends State<CredentialsTab> {
             kind: kind,
             fingerprint: fp,
             label: entry.label,
+            cardId: entry.cardId,
             sshOrder: sshOrderByChain[name],
+            enabled: entry.enabled,
+            onToggle:
+                (kind == 'ssh-key' ||
+                    kind == 'fido2-key' ||
+                    kind == 'yubikey-fido' ||
+                    kind == 'yubikey-gpg')
+                ? (v) => _toggle(name, v)
+                : null,
             onTap: () {
               showModalBottomSheet(
                 context: context,
@@ -226,7 +268,7 @@ class _CredentialsTabState extends State<CredentialsTab> {
                 shape: const RoundedRectangleBorder(
                   borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
                 ),
-                builder: (_) => (kind == 'pgp-key' || kind == 'yubikey-ref')
+                builder: (_) => (kind == 'pgp-key' || kind == 'yubikey-gpg')
                     ? PgpKeyDetailSheet(
                         walletMasterHex: widget.walletMasterHex!,
                         chainName: name,
@@ -256,7 +298,10 @@ class _CredentialCard extends StatelessWidget {
   final String kind;
   final String fingerprint;
   final String label;
+  final String? cardId;
   final int? sshOrder;
+  final bool enabled;
+  final ValueChanged<bool>? onToggle;
   final VoidCallback onTap;
 
   const _CredentialCard({
@@ -265,22 +310,35 @@ class _CredentialCard extends StatelessWidget {
     required this.kind,
     required this.fingerprint,
     required this.label,
+    required this.cardId,
     required this.sshOrder,
+    required this.enabled,
+    required this.onToggle,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final (badgeLabel, badgeColor, badgeBg) = switch (kind) {
-      'yubikey-ref' => (
-        'yubikey',
-        const Color(0xFF30D158), // green — hardware
+      'yubikey-gpg' => (
+        'yubikey-gpg',
+        const Color(0xFF30D158), // green — hardware (OpenPGP)
         const Color(0xFF0A2A12),
+      ),
+      'yubikey-fido' => (
+        'yubikey-fido',
+        const Color(0xFF30B0C7), // teal — hardware (FIDO2)
+        const Color(0xFF06232A),
       ),
       'pgp-key' => (
         'pgp',
         const Color(0xFFFF9F0A), // orange — crypto key
         const Color(0xFF2A1A00),
+      ),
+      'fido2-key' => (
+        'fido2',
+        const Color(0xFF64D2FF), // cyan — software authenticator
+        const Color(0xFF0A2230),
       ),
       'authority-key' => (
         'authority',
@@ -300,6 +358,10 @@ class _CredentialCard extends StatelessWidget {
     };
 
     final displayTitle = label.isNotEmpty ? label : fingerprint;
+    final cardName = cardId == null
+        ? null
+        : SettingsService.instance.cardName(cardId!);
+    final cardText = cardName ?? cardId;
 
     return InkWell(
       onTap: onTap,
@@ -390,6 +452,19 @@ class _CredentialCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (onToggle != null) ...[
+                        const SizedBox(width: 4),
+                        SizedBox(
+                          height: 22,
+                          child: FittedBox(
+                            child: Switch(
+                              value: enabled,
+                              onChanged: onToggle,
+                              activeColor: const Color(0xFF30D158),
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 6),
                       const Icon(
                         Icons.chevron_right,
@@ -404,11 +479,13 @@ class _CredentialCard extends StatelessWidget {
                     children: [
                       Icon(
                         switch (kind) {
-                          'yubikey-ref' => Icons.credit_card_outlined,
+                          'yubikey-gpg' => Icons.credit_card_outlined,
+                          'yubikey-fido' => Icons.contactless,
+                          'fido2-key' => Icons.fingerprint,
                           'pgp-key' => Icons.lock_outlined,
                           'authority-key' => Icons.verified_user_outlined,
-                          'device-id' || 'certified-device-id' =>
-                            Icons.devices_outlined,
+                          'device-id' ||
+                          'certified-device-id' => Icons.devices_outlined,
                           _ => Icons.key_outlined,
                         },
                         size: 13,
@@ -418,14 +495,18 @@ class _CredentialCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           switch (kind) {
-                            'yubikey-ref' =>
+                            'yubikey-gpg' =>
+                              'YubiKey GPG · ${cardText ?? fingerprint}',
+                            'yubikey-fido' =>
+                              'YubiKey FIDO · ${cardText ?? fingerprint}',
+                            'fido2-key' =>
                               label.isNotEmpty
-                                  ? 'YubiKey · $fingerprint'
-                                  : 'YubiKey reference',
+                                  ? 'Software FIDO · $fingerprint'
+                                  : 'Software FIDO',
                             'pgp-key' => 'OpenPGP key',
                             'authority-key' => 'Bus authority',
-                            'device-id' || 'certified-device-id' =>
-                              'Device · $fingerprint',
+                            'device-id' ||
+                            'certified-device-id' => 'Device · $fingerprint',
                             _ =>
                               label.isNotEmpty
                                   ? 'SSH key · $fingerprint'

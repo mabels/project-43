@@ -325,6 +325,28 @@ class AgentLogTile extends StatelessWidget {
                 ],
               ],
             ),
+            if (isSign && entry.status == RequestStatus.responding) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: const [
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFF64D2FF),
+                    ),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Touch the YubiKey sensor to approve',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF64D2FF)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (isSign && isPending) ...[
               const SizedBox(height: 8),
               Row(

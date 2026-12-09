@@ -42,6 +42,13 @@ opt-level = 3
 
 [patch.crates-io]
 matrix-sdk = { path = "vendor/matrix-sdk" }
+# ssh-key 0.6.7's `Encode` writes the sk-ecdsa flags+counter *inside* the
+# inner signature string, but OpenSSH (PROTOCOL.u2f) expects them outside;
+# ssh-agent re-encodes the signature and clients then reject it as
+# "invalid format".  Upstream fixed this in 0.7.0, but ssh-agent-lib is
+# still on 0.6, so we vendor the one-function fix.  Remove when the
+# ssh-agent-lib/ssh-key 0.7 migration lands.
+ssh-key = { path = "vendor/ssh-key" }
 # challenge_response-0.5.46 calls nusb::DeviceInfo::busnum() which is
 # Linux-only; the vendored copy replaces it with a platform-conditional
 # helper so the crate compiles on macOS.  Only the YubikeyChallenge HID

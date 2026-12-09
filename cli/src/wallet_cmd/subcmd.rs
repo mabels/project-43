@@ -28,7 +28,7 @@ pub enum WalletCmd {
         #[arg(value_name = "FINGERPRINT_OR_INDEX")]
         fingerprint: String,
 
-        /// Kind: yubikey-ref, ssh-key (required when using fingerprint)
+        /// Kind: yubikey-gpg, ssh-key (required when using fingerprint)
         #[arg(value_name = "KIND")]
         kind: Option<String>,
 
@@ -41,10 +41,10 @@ pub enum WalletCmd {
         show_secrets: bool,
     },
 
-    /// Add a YubiKey reference entry — reads the card fingerprint from the
-    /// connected card automatically. PIN only is stored; public keys are
-    /// fetched from the card on demand.
-    AddYubikeyRef {
+    /// Add a YubiKey GPG reference entry (OpenPGP card) — reads the card
+    /// fingerprint from the connected card automatically. PIN only is stored;
+    /// public keys are fetched from the card on demand.
+    AddYubikeyGpgRef {
         /// Human-readable label (defaults to cardholder name on the card)
         #[arg(long)]
         label: Option<String>,
@@ -57,6 +57,30 @@ pub enum WalletCmd {
 
         /// Card PIN (prompted if omitted) [env: P43_CARD_PIN]
         #[arg(long, env = "P43_CARD_PIN")]
+        pin: Option<String>,
+
+        /// Gate-key passphrase [env: P43_GATE_PASSPHRASE]
+        #[arg(short, long, env = "P43_GATE_PASSPHRASE")]
+        passphrase: Option<String>,
+
+        /// Creator id [env: P43_CREATOR_ID]
+        #[arg(long, env = "P43_CREATOR_ID", default_value = "cli")]
+        creator_id: String,
+    },
+
+    /// Add a YubiKey FIDO2 reference entry — stores the card AID and FIDO2 PIN.
+    /// Hardware CTAP2 signing is not implemented yet.
+    AddYubikeyFidoRef {
+        /// Human-readable label (defaults to cardholder name on the card)
+        #[arg(long)]
+        label: Option<String>,
+
+        /// Select card by AID ident when multiple cards are connected
+        #[arg(long, value_name = "AID")]
+        card: Option<String>,
+
+        /// FIDO2 PIN (prompted if omitted) [env: P43_FIDO_PIN]
+        #[arg(long, env = "P43_FIDO_PIN")]
         pin: Option<String>,
 
         /// Gate-key passphrase [env: P43_GATE_PASSPHRASE]
@@ -126,7 +150,7 @@ pub enum WalletCmd {
         #[arg(value_name = "FINGERPRINT")]
         fingerprint: String,
 
-        /// Kind: yubikey-ref, ssh-key, pgp-key, authority-key
+        /// Kind: yubikey-gpg, ssh-key, pgp-key, authority-key
         #[arg(value_name = "KIND")]
         kind: String,
 

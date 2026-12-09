@@ -493,7 +493,7 @@ pub fn sign_with_card_key(
 /// Sign `data` using the card identified by `card_ident` directly.
 ///
 /// This is the wallet-aware counterpart of [`sign_with_card_key`]: the card AID
-/// and PIN come from the [`crate::wallet::YubikeyRef`] stored in the wallet,
+/// and PIN come from the [`crate::wallet::YubikeyGpgRef`] stored in the wallet,
 /// so no key-store lookup is needed.  The key algorithm is detected live from
 /// the card's Auth-slot public key.
 ///

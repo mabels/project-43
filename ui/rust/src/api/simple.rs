@@ -152,6 +152,18 @@ fn pending_signs() -> &'static Mutex<HashMap<String, PendingSign>> {
     PENDING_SIGNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Serializes wallet-backed sign operations.
+///
+/// Concurrent requests must not drive the wallet, the bus, and the single USB
+/// HID authenticator at the same time. In particular, a hardware `yubikey-fido`
+/// assertion blocks until the user touches the key, so without this lock a
+/// second request could interleave with it.
+static WALLET_SIGN_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+fn wallet_sign_lock() -> &'static tokio::sync::Mutex<()> {
+    WALLET_SIGN_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 // ── Credential cache ──────────────────────────────────────────────────────────
 //
 // Unified store for PINs and passphrases.  Keyed by:
@@ -838,10 +850,47 @@ pub async fn mx_respond_list_keys(
 
 // ── Wallet SSH helpers ────────────────────────────────────────────────────────
 
+/// Sign with a hardware YubiKey FIDO2 credential via CTAP2.
+///
+/// Only implemented on macOS today (USB HID). On other platforms this fails
+/// with a clear message rather than pretending to sign.
+fn yubikey_fido_sign(
+    application: &str,
+    credential_id: &[u8],
+    public_key: &[u8],
+    data: &[u8],
+    pin: Option<&str>,
+    device_path: Option<&str>,
+) -> anyhow::Result<Vec<u8>> {
+    #[cfg(target_os = "macos")]
+    {
+        p43::fido2::host::sign_ssh_sk(
+            application,
+            credential_id,
+            public_key,
+            data,
+            pin,
+            device_path,
+        )
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (
+            application,
+            credential_id,
+            public_key,
+            data,
+            pin,
+            device_path,
+        );
+        anyhow::bail!("hardware FIDO signing is only implemented on macOS so far")
+    }
+}
+
 /// Build the SSH public-key list from wallet credentials.
 ///
 /// - `SshKey`    : uses stored private key bytes — no card needed.
-/// - `YubikeyRef`: reads the auth-slot public key live; silently skipped when
+/// - `YubikeyGpgRef`: reads the auth-slot public key live; silently skipped when
 ///   the card is absent (same policy as the legacy agent).
 fn wallet_ssh_public_keys(master_hex: &str) -> anyhow::Result<Vec<p43::protocol::SshKeyInfo>> {
     use p43::wallet::{KeyCredential, KeySlot, WalletPayload};
@@ -857,13 +906,16 @@ fn wallet_ssh_public_keys(master_hex: &str) -> anyhow::Result<Vec<p43::protocol:
             Some(p) => p,
             None => continue,
         };
+        if !payload.is_enabled() {
+            continue;
+        }
 
         let (pub_wire, comment) = match &payload {
             WalletPayload::SshKey(k) => match k.pubkey_bytes(KeySlot::Auth) {
                 Ok(b) => (b, k.comment().to_owned()),
                 Err(_) => continue,
             },
-            WalletPayload::YubikeyRef(r) => {
+            WalletPayload::YubikeyGpgRef(r) => {
                 #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 match r.pubkey_bytes(KeySlot::Auth) {
                     Ok(b) => (b, r.comment().to_owned()),
@@ -878,6 +930,14 @@ fn wallet_ssh_public_keys(master_hex: &str) -> anyhow::Result<Vec<p43::protocol:
                     None => continue,
                 }
             }
+            WalletPayload::Fido2Key(k) => match k.pubkey_bytes(KeySlot::Auth) {
+                Ok(b) => (b, k.comment().to_owned()),
+                Err(_) => continue,
+            },
+            WalletPayload::YubikeyFido(r) => match (&r.public_key, &r.application) {
+                (Some(pk), Some(_)) => (pk.to_vec(), r.label.clone()),
+                _ => continue, // card-only ref — import an sk-* key to make it signable
+            },
             WalletPayload::PgpKey(_)
             | WalletPayload::AuthorityKey(_)
             | WalletPayload::DeviceId(_)
@@ -898,11 +958,145 @@ fn wallet_ssh_public_keys(master_hex: &str) -> anyhow::Result<Vec<p43::protocol:
     Ok(keys)
 }
 
+/// Returns `true` when `fingerprint` belongs to a hardware `yubikey-fido`
+/// credential, so the UI can show a "Touch the YubiKey" prompt.
+#[frb]
+pub fn wallet_sign_needs_touch(fingerprint: String, master_hex: String) -> bool {
+    use p43::wallet::WalletPayload;
+
+    let Ok(wallet) = open_wallet() else {
+        return false;
+    };
+    let Ok(root_key) = master_key(&master_hex) else {
+        return false;
+    };
+    let Ok(entries) = wallet.list_with_ids(&root_key) else {
+        return false;
+    };
+    for (cn, _) in entries {
+        if cn.kind != "yubikey-fido" {
+            continue;
+        }
+        let Ok(Some(WalletPayload::YubikeyFido(r))) =
+            wallet.get(&cn.fingerprint, &cn.kind, &root_key)
+        else {
+            continue;
+        };
+        if let Some(pk) = &r.public_key {
+            if let Ok(k) = ssh_key::PublicKey::from_bytes(pk) {
+                if k.fingerprint(Default::default()).to_string() == fingerprint {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Card AID for a hardware FIDO credential identified by SSH fingerprint.
+///
+/// Used to show which YubiKey is being asked for in the native touch prompt.
+#[frb]
+pub fn wallet_fido_card_id(fingerprint: String, master_hex: String) -> Option<String> {
+    use p43::wallet::WalletPayload;
+
+    let wallet = open_wallet().ok()?;
+    let root_key = master_key(&master_hex).ok()?;
+    let entries = wallet.list_with_ids(&root_key).ok()?;
+    for (cn, _) in entries {
+        if cn.kind != "yubikey-fido" {
+            continue;
+        }
+        let Ok(Some(WalletPayload::YubikeyFido(r))) =
+            wallet.get(&cn.fingerprint, &cn.kind, &root_key)
+        else {
+            continue;
+        };
+        if let Some(pk) = &r.public_key {
+            if let Ok(k) = ssh_key::PublicKey::from_bytes(pk) {
+                if k.fingerprint(Default::default()).to_string() == fingerprint {
+                    return Some(r.card_fingerprint.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Card AID for a wallet entry (YubiKey GPG or FIDO), if applicable.
+#[frb]
+pub fn wallet_card_id(master_hex: String, chain_name: String) -> Option<String> {
+    use p43::wallet::{ChainName, WalletPayload};
+
+    let cn = ChainName::from_chain_name(&chain_name)?;
+    let wallet = open_wallet().ok()?;
+    let root_key = master_key(&master_hex).ok()?;
+    match wallet.get(&cn.fingerprint, &cn.kind, &root_key).ok()?? {
+        WalletPayload::YubikeyGpgRef(r) => Some(r.card_fingerprint.clone()),
+        WalletPayload::YubikeyFido(r) => Some(r.card_fingerprint.clone()),
+        _ => None,
+    }
+}
+
+/// Connected FIDO2 HID device paths (macOS). Empty elsewhere.
+#[frb]
+pub fn fido_device_paths() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        p43::fido2::host::list_fido_device_paths().unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+}
+
+/// Whether a hardware FIDO assertion is currently waiting for a touch.
+#[frb]
+pub fn fido_touch_pending() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        p43::fido2::host::touch_pending()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Recorded FIDO HID path for a hardware FIDO credential (by SSH fingerprint).
+#[frb]
+pub fn wallet_fido_device_path(fingerprint: String, master_hex: String) -> Option<String> {
+    use p43::wallet::WalletPayload;
+
+    let wallet = open_wallet().ok()?;
+    let root_key = master_key(&master_hex).ok()?;
+    let entries = wallet.list_with_ids(&root_key).ok()?;
+    for (cn, _) in entries {
+        if cn.kind != "yubikey-fido" {
+            continue;
+        }
+        let Ok(Some(WalletPayload::YubikeyFido(r))) =
+            wallet.get(&cn.fingerprint, &cn.kind, &root_key)
+        else {
+            continue;
+        };
+        if let Some(pk) = &r.public_key {
+            if let Ok(k) = ssh_key::PublicKey::from_bytes(pk) {
+                if k.fingerprint(Default::default()).to_string() == fingerprint {
+                    return r.fido_path.clone();
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Approve an `ssh.sign_request` using wallet credentials.
 ///
 /// - `SshKey`    : in-memory sign, no dialog needed (private bytes already
 ///   decrypted by the wallet AES-GCM layer).
-/// - `YubikeyRef`: opens the card, verifies the stored PIN, signs via the AUTH
+/// - `YubikeyGpgRef`: opens the card, verifies the stored PIN, signs via the AUTH
 ///   slot — no PIN dialog needed.
 #[frb]
 pub async fn mx_respond_sign_wallet(
@@ -911,6 +1105,9 @@ pub async fn mx_respond_sign_wallet(
     master_hex: String,
 ) -> anyhow::Result<()> {
     use p43::wallet::{KeyCredential, KeySlot, WalletPayload};
+
+    // One wallet/HID sign at a time; see `wallet_sign_lock`.
+    let _sign_guard = wallet_sign_lock().lock().await;
 
     let pending = pending_signs()
         .lock()
@@ -928,6 +1125,9 @@ pub async fn mx_respond_sign_wallet(
             Some(p) => p,
             None => continue,
         };
+        if !payload.is_enabled() {
+            continue;
+        }
 
         match &payload {
             WalletPayload::SshKey(k) => {
@@ -954,7 +1154,7 @@ pub async fn mx_respond_sign_wallet(
                     }
                 }
             }
-            WalletPayload::YubikeyRef(r) => {
+            WalletPayload::YubikeyGpgRef(r) => {
                 #[cfg(not(any(target_os = "ios", target_os = "android")))]
                 {
                     if let Ok(raw) = r.pubkey_bytes(KeySlot::Auth) {
@@ -1008,6 +1208,52 @@ pub async fn mx_respond_sign_wallet(
                                 sig = Some(signed);
                                 break 'outer;
                             }
+                        }
+                    }
+                }
+            }
+            WalletPayload::Fido2Key(k) => {
+                if let Ok(raw) = k.pubkey_bytes(KeySlot::Auth) {
+                    if let Ok(pk) = ssh_key::PublicKey::from_bytes(&raw) {
+                        if pk.fingerprint(Default::default()).to_string() == target_fp {
+                            sig = Some(k.sign_with_flags(&pending.data, pending.flags)?);
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+            WalletPayload::YubikeyFido(r) => {
+                if let (Some(cid), Some(app), Some(pk)) =
+                    (&r.credential_id, &r.application, &r.public_key)
+                {
+                    if let Ok(parsed) = ssh_key::PublicKey::from_bytes(pk) {
+                        if parsed.fingerprint(Default::default()).to_string() == target_fp {
+                            let application = app.clone();
+                            let credential_id = cid.to_vec();
+                            let public_key = pk.to_vec();
+                            let data = pending.data.clone();
+                            let pin = if r.pin.is_empty() {
+                                None
+                            } else {
+                                Some(r.pin.clone())
+                            };
+                            let device_path = r.fido_path.clone();
+                            let wire = tokio::task::spawn_blocking(move || {
+                                yubikey_fido_sign(
+                                    &application,
+                                    &credential_id,
+                                    &public_key,
+                                    &data,
+                                    pin.as_deref(),
+                                    device_path.as_deref(),
+                                )
+                            })
+                            .await
+                            .map_err(|e| {
+                                anyhow::anyhow!("YubiKey FIDO signing task panicked: {e}")
+                            })??;
+                            sig = Some(wire);
+                            break 'outer;
                         }
                     }
                 }
@@ -3356,8 +3602,8 @@ fn resolve_wallet_yubikey_pin(
     let root_key = zeroize::Zeroizing::new(hex::decode(master_hex).ok()?);
     let wallet = open_wallet().ok()?;
     for (cn, _) in wallet.list_with_ids(&root_key).ok()? {
-        if cn.kind == "yubikey-ref" {
-            if let Ok(Some(p43::wallet::WalletPayload::YubikeyRef(yk))) =
+        if cn.kind == "yubikey-gpg" {
+            if let Ok(Some(p43::wallet::WalletPayload::YubikeyGpgRef(yk))) =
                 wallet.get(&cn.fingerprint, &cn.kind, &root_key)
             {
                 if !yk.pin.is_empty() {
@@ -3626,7 +3872,10 @@ pub async fn nfc_apdu_stream(sink: StreamSink<Vec<u8>>) -> anyhow::Result<()> {
     }
 
     if let Ok(mut guard) = nfc_bridge_cell().lock() {
-        if guard.as_ref().is_some_and(|b| std::sync::Arc::ptr_eq(b, &bridge)) {
+        if guard
+            .as_ref()
+            .is_some_and(|b| std::sync::Arc::ptr_eq(b, &bridge))
+        {
             *guard = None;
         }
     }
@@ -4485,6 +4734,10 @@ pub struct WalletEntry {
     pub kind: String,
     pub chain_id: String,
     pub label: String,
+    /// Whether this key is enabled for SSH/agent exposure.
+    pub enabled: bool,
+    /// YubiKey card AID for `yubikey-gpg` / `yubikey-fido` entries.
+    pub card_id: Option<String>,
 }
 
 /// List all wallet credentials in user-defined order.  Requires the master secret (from gate-key unlock).
@@ -4493,15 +4746,65 @@ pub fn wallet_list_with_ids(master_hex: String) -> anyhow::Result<Vec<WalletEntr
     let wallet = open_wallet()?;
     let key = master_key(&master_hex)?;
     let entries = wallet.list_with_labels(&key)?;
-    Ok(entries
-        .into_iter()
-        .map(|(name, chain_id, label)| WalletEntry {
+    let mut out = Vec::with_capacity(entries.len());
+    for (name, chain_id, label) in entries {
+        let payload = wallet.get(&name.fingerprint, &name.kind, &key)?;
+        let enabled = payload.as_ref().map(|p| p.is_enabled()).unwrap_or(true);
+        let card_id = payload.as_ref().and_then(|p| match p {
+            p43::wallet::WalletPayload::YubikeyGpgRef(r) => Some(r.card_fingerprint.clone()),
+            p43::wallet::WalletPayload::YubikeyFido(r) => Some(r.card_fingerprint.clone()),
+            _ => None,
+        });
+        out.push(WalletEntry {
             chain_name: format!("{}-{}", name.fingerprint, name.kind),
             kind: name.kind,
             chain_id,
             label,
-        })
-        .collect())
+            enabled,
+            card_id,
+        });
+    }
+    Ok(out)
+}
+
+/// Enable or disable a key for SSH/agent exposure.
+///
+/// Appends a new wallet version with the updated flag; the change is sealed by
+/// the gate-key like every other payload.
+#[frb]
+pub fn wallet_set_key_enabled(
+    chain_name: String,
+    enabled: bool,
+    master_hex: String,
+) -> anyhow::Result<()> {
+    use p43::sync_store::KeyRef;
+    use p43::wallet::ChainName;
+    use serde_bytes::ByteBuf;
+
+    let cn = ChainName::from_chain_name(&chain_name)
+        .ok_or_else(|| anyhow::anyhow!("invalid chain name: {chain_name}"))?;
+    let wallet = open_wallet()?;
+    let root_key = master_key(&master_hex)?;
+    let mut payload = wallet
+        .get(&cn.fingerprint, &cn.kind, &root_key)?
+        .ok_or_else(|| anyhow::anyhow!("wallet entry not found: {chain_name}"))?;
+    payload.set_enabled(enabled);
+
+    let store = open_gate_key_store()?;
+    let ids = store.list()?;
+    anyhow::ensure!(!ids.is_empty(), "no gate-key configured");
+    let id_bytes = hex::decode(ids[0].trim_start_matches("gate-"))?;
+    let key_ref = KeyRef::Direct {
+        gate_key_id: ByteBuf::from(id_bytes),
+    };
+    wallet.put(
+        &cn.fingerprint,
+        &cn.kind,
+        &payload,
+        &root_key,
+        key_ref,
+        "ui",
+    )
 }
 
 /// Persist the user-defined order of wallet entries (`"<fingerprint>-<kind>"` chain names).
@@ -4530,7 +4833,7 @@ pub fn wallet_set_key_order(master_hex: String, order: Vec<String>) -> anyhow::R
 /// {label, pin} in the wallet encrypted with [master_hex].
 /// If [card_ident] is None, uses the first connected card.
 #[frb]
-pub fn wallet_add_yubikey_ref(
+pub fn wallet_add_yubikey_gpg_ref(
     master_hex: String,
     label: String,
     pin: String,
@@ -4545,7 +4848,7 @@ pub fn wallet_add_yubikey_ref(
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         use p43::sync_store::KeyRef;
-        use p43::wallet::{WalletPayload, YubikeyRef};
+        use p43::wallet::{WalletPayload, YubikeyGpgRef};
         use serde_bytes::ByteBuf;
 
         // Select card and get its AID.
@@ -4562,12 +4865,13 @@ pub fn wallet_add_yubikey_ref(
 
         let wallet = open_wallet()?;
         let root_key = master_key(&master_hex)?;
-        let payload = WalletPayload::YubikeyRef(YubikeyRef {
+        let payload = WalletPayload::YubikeyGpgRef(YubikeyGpgRef {
             version: 1,
             card_fingerprint: card.ident.clone(),
             label,
             pin,
             auth_pubkey_wire: None,
+            enabled: true,
         });
         // Use card ident as fingerprint, direct key_ref from gate-key store.
         let store = open_gate_key_store()?;
@@ -4579,12 +4883,278 @@ pub fn wallet_add_yubikey_ref(
         };
         wallet.put(
             &card.ident,
-            "yubikey-ref",
+            "yubikey-gpg",
             &payload,
             &root_key,
             key_ref,
             "ui",
         )
+    }
+}
+
+/// Add a YubiKey FIDO2 card reference to the wallet (card AID + PIN).
+///
+/// This alone cannot sign — import an `sk-*` stub with
+/// [`wallet_import_yubikey_fido_sk`] to attach a credential and enable SSH
+/// signing via CTAP2 on the connected device.
+#[frb]
+pub fn wallet_add_yubikey_fido_ref(
+    master_hex: String,
+    label: String,
+    pin: String,
+    card_ident: Option<String>,
+) -> anyhow::Result<()> {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        let _ = (master_hex, label, pin, card_ident);
+        anyhow::bail!("YubiKey PC/SC is not supported on mobile platforms");
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        use p43::sync_store::KeyRef;
+        use p43::wallet::{WalletPayload, YubikeyFidoRef};
+        use serde_bytes::ByteBuf;
+
+        let cards = p43::pkcs11::card::list_connected_cards()?;
+        anyhow::ensure!(!cards.is_empty(), "no YubiKey card connected");
+        let card = if let Some(ident) = card_ident {
+            cards
+                .into_iter()
+                .find(|c| c.ident == ident)
+                .ok_or_else(|| anyhow::anyhow!("card not found"))?
+        } else {
+            cards.into_iter().next().unwrap()
+        };
+
+        let wallet = open_wallet()?;
+        let root_key = master_key(&master_hex)?;
+        let payload = WalletPayload::YubikeyFido(YubikeyFidoRef {
+            version: 1,
+            card_fingerprint: card.ident.clone(),
+            label,
+            pin,
+            credential_id: None,
+            application: None,
+            public_key: None,
+            fido_path: None,
+            enabled: true,
+        });
+        let store = open_gate_key_store()?;
+        let ids = store.list()?;
+        anyhow::ensure!(!ids.is_empty(), "no gate-key configured");
+        let id_bytes = hex::decode(ids[0].trim_start_matches("gate-"))?;
+        let key_ref = KeyRef::Direct {
+            gate_key_id: ByteBuf::from(id_bytes),
+        };
+        wallet.put(
+            &card.ident,
+            "yubikey-fido",
+            &payload,
+            &root_key,
+            key_ref,
+            "ui",
+        )
+    }
+}
+
+/// Import an existing OpenSSH `sk-*` security-key stub as a signable
+/// `yubikey-fido` credential.
+///
+/// Extracts the FIDO credential handle, application and SSH public key from
+/// the private-key file (`id_ed25519_sk` / `id_ecdsa_sk`), then stores them in
+/// the wallet. The YubiKey stays the key holder — signing uses CTAP2 on the
+/// device. Returns the SSH `SHA256:…` fingerprint.
+#[frb]
+pub fn wallet_import_yubikey_fido_sk(
+    master_hex: String,
+    private_key_bytes: Vec<u8>,
+    key_passphrase: Option<String>,
+    fido_pin: Option<String>,
+    card_ident: Option<String>,
+    label: String,
+) -> anyhow::Result<String> {
+    use p43::sync_store::KeyRef;
+    use p43::wallet::{WalletPayload, YubikeyFidoRef};
+    use serde_bytes::ByteBuf;
+
+    let mut sk = ssh_key::PrivateKey::from_openssh(&private_key_bytes)
+        .map_err(|e| anyhow::anyhow!("cannot parse SSH key: {e}"))?;
+    if sk.is_encrypted() {
+        let pass = key_passphrase.ok_or_else(|| anyhow::anyhow!("key is passphrase-protected"))?;
+        sk = sk
+            .decrypt(pass.as_bytes())
+            .map_err(|e| anyhow::anyhow!("SSH key decryption failed: {e}"))?;
+    }
+
+    let (credential_id, application, public_key) = {
+        let kd = sk.key_data();
+        if let Some(k) = kd.sk_ed25519() {
+            (
+                k.key_handle().to_vec(),
+                k.public().application().to_owned(),
+                ssh_key::PublicKey::from(k.public().clone())
+                    .to_bytes()
+                    .map_err(|e| anyhow::anyhow!("encode sk pubkey: {e}"))?,
+            )
+        } else if let Some(k) = kd.sk_ecdsa_p256() {
+            (
+                k.key_handle().to_vec(),
+                k.public().application().to_owned(),
+                ssh_key::PublicKey::from(k.public().clone())
+                    .to_bytes()
+                    .map_err(|e| anyhow::anyhow!("encode sk pubkey: {e}"))?,
+            )
+        } else {
+            anyhow::bail!(
+                "not an OpenSSH sk-* security key (found {:?})",
+                kd.algorithm()
+            );
+        }
+    };
+
+    let public = ssh_key::PublicKey::from_bytes(&public_key)
+        .map_err(|e| anyhow::anyhow!("parse sk pubkey: {e}"))?;
+    let fingerprint = public.fingerprint(Default::default()).to_string();
+
+    // An imported stub doesn't name its device; if exactly one FIDO key is
+    // connected, remember it so signage can target it later.
+    let fido_path: Option<String> = {
+        #[cfg(target_os = "macos")]
+        {
+            p43::fido2::host::list_fido_device_paths()
+                .ok()
+                .and_then(|p| {
+                    if p.len() == 1 {
+                        p.into_iter().next()
+                    } else {
+                        None
+                    }
+                })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    };
+
+    let payload = WalletPayload::YubikeyFido(YubikeyFidoRef {
+        version: 1,
+        card_fingerprint: card_ident.unwrap_or_else(|| "fido".to_owned()),
+        label: if label.trim().is_empty() {
+            fingerprint.clone()
+        } else {
+            label.trim().to_owned()
+        },
+        pin: fido_pin.unwrap_or_default(),
+        credential_id: Some(ByteBuf::from(credential_id)),
+        application: Some(application),
+        public_key: Some(ByteBuf::from(public_key)),
+        fido_path,
+        enabled: true,
+    });
+    let fp_component = match &payload {
+        WalletPayload::YubikeyFido(r) => r.chain_component(),
+        _ => unreachable!(),
+    };
+
+    let wallet = open_wallet()?;
+    let root_key = master_key(&master_hex)?;
+    let store = open_gate_key_store()?;
+    let ids = store.list()?;
+    anyhow::ensure!(!ids.is_empty(), "no gate-key configured");
+    let id_bytes = hex::decode(ids[0].trim_start_matches("gate-"))?;
+    let key_ref = KeyRef::Direct {
+        gate_key_id: ByteBuf::from(id_bytes),
+    };
+    wallet.put(
+        &fp_component,
+        "yubikey-fido",
+        &payload,
+        &root_key,
+        key_ref,
+        "ui",
+    )?;
+    Ok(fingerprint)
+}
+
+/// Enroll a fresh SSH `sk-*` credential on a connected YubiKey via CTAP2
+/// `makeCredential`, and store it as a signable `yubikey-fido` entry.
+///
+/// The user must touch the key during enrollment. macOS only for now.
+/// Returns the SSH `SHA256:…` fingerprint.
+#[frb]
+pub fn wallet_enroll_yubikey_fido(
+    master_hex: String,
+    label: String,
+    pin: Option<String>,
+    card_ident: Option<String>,
+) -> anyhow::Result<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use p43::sync_store::KeyRef;
+        use p43::wallet::{WalletPayload, YubikeyFidoRef};
+        use serde_bytes::ByteBuf;
+
+        // YubiKeys with `alwaysUv` reject makeCredential without the FIDO2 PIN.
+        let pin = pin.unwrap_or_default();
+        anyhow::ensure!(
+            !pin.trim().is_empty(),
+            "FIDO2 PIN is required to enroll on this YubiKey"
+        );
+
+        let enrollment = p43::fido2::host::enroll_ssh_sk(
+            p43::fido2::DEFAULT_APPLICATION,
+            &label,
+            Some(pin.as_str()),
+        )?;
+        let public = ssh_key::PublicKey::from_bytes(&enrollment.public_key_wire)
+            .map_err(|e| anyhow::anyhow!("parse enrolled pubkey: {e}"))?;
+        let fingerprint = public.fingerprint(Default::default()).to_string();
+
+        let payload = WalletPayload::YubikeyFido(YubikeyFidoRef {
+            version: 1,
+            card_fingerprint: card_ident.unwrap_or_else(|| "fido".to_owned()),
+            label: if label.trim().is_empty() {
+                fingerprint.clone()
+            } else {
+                label.trim().to_owned()
+            },
+            pin,
+            credential_id: Some(ByteBuf::from(enrollment.credential_id)),
+            application: Some(p43::fido2::DEFAULT_APPLICATION.to_owned()),
+            public_key: Some(ByteBuf::from(enrollment.public_key_wire)),
+            fido_path: Some(enrollment.device_path),
+            enabled: true,
+        });
+        let fp_component = match &payload {
+            WalletPayload::YubikeyFido(r) => r.chain_component(),
+            _ => unreachable!(),
+        };
+
+        let wallet = open_wallet()?;
+        let root_key = master_key(&master_hex)?;
+        let store = open_gate_key_store()?;
+        let ids = store.list()?;
+        anyhow::ensure!(!ids.is_empty(), "no gate-key configured");
+        let id_bytes = hex::decode(ids[0].trim_start_matches("gate-"))?;
+        let key_ref = KeyRef::Direct {
+            gate_key_id: ByteBuf::from(id_bytes),
+        };
+        wallet.put(
+            &fp_component,
+            "yubikey-fido",
+            &payload,
+            &root_key,
+            key_ref,
+            "ui",
+        )?;
+        Ok(fingerprint)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (master_hex, label, pin, card_ident);
+        anyhow::bail!("in-app YubiKey enrollment is only implemented on macOS so far")
     }
 }
 
@@ -4626,6 +5196,7 @@ pub fn wallet_add_ssh_key(
         version: 1,
         private_key: ByteBuf::from(decrypted.as_bytes()),
         comment: resolved_comment,
+        enabled: true,
     });
     let store = open_gate_key_store()?;
     let ids = store.list()?;
@@ -4638,15 +5209,71 @@ pub fn wallet_add_ssh_key(
     Ok(fingerprint)
 }
 
+/// Add a **software** FIDO2 security-key credential to the wallet.
+///
+/// Generates a fresh Ed25519 seed and credential handle and stores them in a
+/// `fido2-key` entry.  The resulting key is an OpenSSH `sk-ssh-ed25519` key
+/// that signs via the software authenticator — no hardware involved.  Returns
+/// the SSH `SHA256:…` fingerprint.
+#[frb]
+pub fn wallet_add_software_fido2(master_hex: String, label: String) -> anyhow::Result<String> {
+    use p43::sync_store::KeyRef;
+    use p43::wallet::{Fido2Key, WalletPayload};
+    use serde_bytes::ByteBuf;
+
+    let (auth, credential_id) =
+        p43::fido2::SoftwareFido2::generate(p43::fido2::DEFAULT_APPLICATION)?;
+    let public_key = auth.public_key_wire()?;
+    let ssh_fingerprint = auth.ssh_fingerprint()?;
+    let fp_component = p43::wallet::content_fingerprint(&public_key);
+    let comment = {
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
+            ssh_fingerprint.clone()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+
+    let payload = WalletPayload::Fido2Key(Fido2Key {
+        version: 1,
+        application: p43::fido2::DEFAULT_APPLICATION.to_owned(),
+        credential_id: ByteBuf::from(credential_id),
+        ed25519_seed: ByteBuf::from(auth.seed().to_vec()),
+        public_key: ByteBuf::from(public_key),
+        comment,
+        enabled: true,
+    });
+
+    let wallet = open_wallet()?;
+    let root_key = master_key(&master_hex)?;
+    let store = open_gate_key_store()?;
+    let ids = store.list()?;
+    anyhow::ensure!(!ids.is_empty(), "no gate-key configured");
+    let id_bytes = hex::decode(ids[0].trim_start_matches("gate-"))?;
+    let key_ref = KeyRef::Direct {
+        gate_key_id: ByteBuf::from(id_bytes),
+    };
+    wallet.put(
+        &fp_component,
+        "fido2-key",
+        &payload,
+        &root_key,
+        key_ref,
+        "ui",
+    )?;
+    Ok(ssh_fingerprint)
+}
+
 // ── Wallet credential detail + remove ─────────────────────────────────────────
 
 /// Detail view of a single wallet credential.
 pub struct WalletCredentialDetail {
-    /// `"yubikey-ref"` or `"ssh-key"`.
+    /// `"yubikey-gpg"` or `"ssh-key"`.
     pub kind: String,
     /// Human-readable label / comment.
     pub label: String,
-    /// Card AID (yubikey-ref) or `SHA256:…` fingerprint (ssh-key).
+    /// Card AID (yubikey-gpg) or `SHA256:…` fingerprint (ssh-key).
     pub display_id: String,
     /// Full OpenSSH `authorized_keys` line.
     pub pubkey_text: Option<String>,
@@ -4672,7 +5299,7 @@ pub fn wallet_get_credential(
         .ok_or_else(|| anyhow::anyhow!("wallet entry not found: {chain_name}"))?;
 
     match payload {
-        WalletPayload::YubikeyRef(r) => {
+        WalletPayload::YubikeyGpgRef(r) => {
             // Try to read the auth-slot public key live from the card.
             // Gracefully degrade to None when the card is absent.
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -4681,7 +5308,7 @@ pub fn wallet_get_credential(
             let pubkey_text: Option<String> = None;
 
             Ok(WalletCredentialDetail {
-                kind: "yubikey-ref".into(),
+                kind: "yubikey-gpg".into(),
                 label: r.label.clone(),
                 display_id: r.card_fingerprint.clone(),
                 pubkey_text,
@@ -4751,6 +5378,53 @@ pub fn wallet_get_credential(
             pubkey_text: None,
             pgp_armored: None,
         }),
+        WalletPayload::Fido2Key(k) => {
+            let pk = ssh_key::PublicKey::from_bytes(&k.public_key)
+                .map_err(|e| anyhow::anyhow!("deserialize fido2 pubkey: {e}"))?;
+            let pubkey_text = pk
+                .to_openssh()
+                .map_err(|e| anyhow::anyhow!("encode fido2 pubkey: {e}"))?;
+            Ok(WalletCredentialDetail {
+                kind: "fido2-key".into(),
+                label: if k.comment.is_empty() {
+                    pk.fingerprint(Default::default()).to_string()
+                } else {
+                    k.comment.clone()
+                },
+                display_id: pk.fingerprint(Default::default()).to_string(),
+                pubkey_text: Some(pubkey_text),
+                pgp_armored: None,
+            })
+        }
+        WalletPayload::YubikeyFido(r) => {
+            if let Some(pk_bytes) = &r.public_key {
+                let pk = ssh_key::PublicKey::from_bytes(pk_bytes)
+                    .map_err(|e| anyhow::anyhow!("parse yubikey-fido pubkey: {e}"))?;
+                let fingerprint = pk.fingerprint(Default::default()).to_string();
+                let pubkey_text = pk
+                    .to_openssh()
+                    .map_err(|e| anyhow::anyhow!("encode yubikey-fido pubkey: {e}"))?;
+                Ok(WalletCredentialDetail {
+                    kind: "yubikey-fido".into(),
+                    label: if r.label.is_empty() {
+                        fingerprint.clone()
+                    } else {
+                        r.label.clone()
+                    },
+                    display_id: fingerprint,
+                    pubkey_text: Some(pubkey_text),
+                    pgp_armored: None,
+                })
+            } else {
+                Ok(WalletCredentialDetail {
+                    kind: "yubikey-fido".into(),
+                    label: r.label.clone(),
+                    display_id: r.card_fingerprint.clone(),
+                    pubkey_text: None,
+                    pgp_armored: None,
+                })
+            }
+        }
         WalletPayload::KeyOrder(_) => Ok(WalletCredentialDetail {
             kind: "key-order".into(),
             label: "Key order".into(),
@@ -4894,7 +5568,7 @@ pub fn wallet_get_pgp_key_info(
     })
 }
 
-/// Read all three card slots for a `yubikey-ref` wallet entry and return them
+/// Read all three card slots for a `yubikey-gpg` wallet entry and return them
 /// in the same [`WalletPgpKeyInfo`] shape used by PGP keys.
 ///
 /// Each slot becomes a [`SubkeyInfo`] with its SSH public key (where the card
@@ -4917,8 +5591,8 @@ pub fn wallet_get_yubikey_info(
         .ok_or_else(|| anyhow::anyhow!("wallet entry not found: {chain_name}"))?;
 
     let r = match payload {
-        WalletPayload::YubikeyRef(r) => r,
-        other => anyhow::bail!("expected yubikey-ref, got {}", other.kind()),
+        WalletPayload::YubikeyGpgRef(r) => r,
+        other => anyhow::bail!("expected yubikey-gpg, got {}", other.kind()),
     };
 
     // Try to read each slot; skip silently when the card is absent.
@@ -5000,7 +5674,7 @@ pub fn wallet_get_yubikey_info(
                                         let _ = wallet.put(
                                             &cn.fingerprint,
                                             &cn.kind,
-                                            &WalletPayload::YubikeyRef(updated),
+                                            &WalletPayload::YubikeyGpgRef(updated),
                                             &root_key,
                                             key_ref,
                                             "ui",

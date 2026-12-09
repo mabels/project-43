@@ -21,6 +21,7 @@ class AgentSettings {
     this.desktopAgentEnabled = false,
     this.desktopAgentLabel,
     this.desktopAgentSocketPath,
+    this.cardNames = const {},
   });
 
   /// When `true` and credentials for the requested key are cached, sign
@@ -85,6 +86,10 @@ class AgentSettings {
   /// `null` → use the default path (`<store>/bus/agent.sock`).
   final String? desktopAgentSocketPath;
 
+  /// User-assigned names for YubiKey card AIDs, e.g. `"0006:17684870"` →
+  /// `"work key"`.  Shown in key details and the native touch prompt.
+  final Map<String, String> cardNames;
+
   AgentSettings copyWith({
     bool? autoApproveWhenCached,
     bool? cacheDecryptedKey,
@@ -97,6 +102,7 @@ class AgentSettings {
     bool? desktopAgentEnabled,
     Object? desktopAgentLabel = _sentinel,
     Object? desktopAgentSocketPath = _sentinel,
+    Map<String, String>? cardNames,
   }) => AgentSettings(
     autoApproveWhenCached: autoApproveWhenCached ?? this.autoApproveWhenCached,
     cacheDecryptedKey: cacheDecryptedKey ?? this.cacheDecryptedKey,
@@ -117,6 +123,7 @@ class AgentSettings {
     desktopAgentSocketPath: desktopAgentSocketPath == _sentinel
         ? this.desktopAgentSocketPath
         : desktopAgentSocketPath as String?,
+    cardNames: cardNames ?? this.cardNames,
   );
 
   Map<String, dynamic> toJson() => {
@@ -131,6 +138,7 @@ class AgentSettings {
     'desktopAgentEnabled': desktopAgentEnabled,
     'desktopAgentLabel': desktopAgentLabel,
     'desktopAgentSocketPath': desktopAgentSocketPath,
+    'cardNames': cardNames,
   };
 
   factory AgentSettings.fromJson(Map<String, dynamic> json) => AgentSettings(
@@ -145,6 +153,11 @@ class AgentSettings {
     desktopAgentEnabled: json['desktopAgentEnabled'] as bool? ?? false,
     desktopAgentLabel: json['desktopAgentLabel'] as String?,
     desktopAgentSocketPath: json['desktopAgentSocketPath'] as String?,
+    cardNames:
+        (json['cardNames'] as Map?)?.map(
+          (k, v) => MapEntry(k.toString(), v.toString()),
+        ) ??
+        const {},
   );
 }
 
@@ -166,6 +179,21 @@ class SettingsService extends ChangeNotifier {
 
   AgentSettings _settings = const AgentSettings();
   AgentSettings get settings => _settings;
+
+  /// User-assigned name for a card AID, if any.
+  String? cardName(String cardId) => _settings.cardNames[cardId];
+
+  /// Persist a name for a card AID; an empty name removes the mapping.
+  Future<void> setCardName(String cardId, String name) async {
+    final names = Map<String, String>.from(_settings.cardNames);
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      names.remove(cardId);
+    } else {
+      names[cardId] = trimmed;
+    }
+    await save(_settings.copyWith(cardNames: names));
+  }
 
   File? _file;
   Timer? _cacheTimer;

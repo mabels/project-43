@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:p43/src/rust/api/simple.dart' as rust;
+import '../../services/settings_service.dart';
 
 /// Detail sheet for YubiKey reference and SSH key wallet entries.
 ///
@@ -26,6 +27,8 @@ class CredentialDetailSheet extends StatefulWidget {
 
 class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
   rust.WalletCredentialDetail? _detail;
+  String? _cardId;
+  String? _cardName;
   bool _loading = true;
   String? _error;
   bool _removing = false;
@@ -42,9 +45,21 @@ class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
         masterHex: widget.walletMasterHex,
         chainName: widget.chainName,
       );
+      String? cardId;
+      if (d.kind == 'yubikey-fido' || d.kind == 'yubikey-gpg') {
+        cardId = await rust.walletCardId(
+          masterHex: widget.walletMasterHex,
+          chainName: widget.chainName,
+        );
+      }
+      final cardName = cardId == null
+          ? null
+          : SettingsService.instance.cardName(cardId);
       if (mounted)
         setState(() {
           _detail = d;
+          _cardId = cardId;
+          _cardName = cardName;
           _loading = false;
         });
     } catch (e) {
@@ -102,22 +117,33 @@ class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
   }
 
   String get _title => switch (widget.kind) {
-    'yubikey-ref' => _detail?.label ?? 'YubiKey',
+    'yubikey-gpg' => _detail?.label ?? 'YubiKey GPG',
+    'yubikey-fido' => _detail?.label ?? 'YubiKey FIDO',
+    'fido2-key' =>
+      _detail?.label.isNotEmpty == true ? _detail!.label : 'Software FIDO',
     _ => _detail?.label.isNotEmpty == true ? _detail!.label : 'SSH Key',
   };
 
   String get _badgeLabel => switch (widget.kind) {
-    'yubikey-ref' => 'yubikey',
+    'yubikey-gpg' => 'yubikey-gpg',
+    'yubikey-fido' => 'yubikey-fido',
+    'fido2-key' => 'fido2',
     _ => 'ssh',
   };
 
-  Color get _badgeColor => widget.kind == 'yubikey-ref'
-      ? const Color(0xFF30D158)
-      : const Color(0xFF0A84FF);
+  Color get _badgeColor => switch (widget.kind) {
+    'yubikey-gpg' => const Color(0xFF30D158),
+    'yubikey-fido' => const Color(0xFF30B0C7),
+    'fido2-key' => const Color(0xFF64D2FF),
+    _ => const Color(0xFF0A84FF),
+  };
 
-  Color get _badgeBg => widget.kind == 'yubikey-ref'
-      ? const Color(0xFF0A2A12)
-      : const Color(0xFF0A1A2A);
+  Color get _badgeBg => switch (widget.kind) {
+    'yubikey-gpg' => const Color(0xFF0A2A12),
+    'yubikey-fido' => const Color(0xFF06232A),
+    'fido2-key' => const Color(0xFF0A2230),
+    _ => const Color(0xFF0A1A2A),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -228,7 +254,7 @@ class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
     final d = _detail;
     if (d == null) return [];
 
-    if (widget.kind == 'yubikey-ref') {
+    if (widget.kind == 'yubikey-gpg') {
       return [
         // Card AID
         _SectionLabel('Card AID'),
@@ -265,6 +291,62 @@ class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
             ),
           ),
         ],
+      ];
+    }
+
+    if (widget.kind == 'yubikey-fido') {
+      final cardLabel = _cardId == null
+          ? null
+          : ((_cardName == null || _cardName!.isEmpty)
+                ? _cardId!
+                : '$_cardName · $_cardId');
+      if (d.pubkeyText != null) {
+        return [
+          if (cardLabel != null) ...[
+            _SectionLabel('YubiKey card'),
+            _MonoBlock(value: cardLabel),
+            const SizedBox(height: 20),
+          ],
+          _SectionLabel('Fingerprint'),
+          _MonoBlock(value: d.displayId),
+          const SizedBox(height: 20),
+          _CopyableBlock(
+            label: 'OpenSSH (authorized_keys)',
+            value: d.pubkeyText!,
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Hardware-backed — plug in the YubiKey and touch it to approve '
+            'SSH sign requests.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+          ),
+        ];
+      }
+      return [
+        _SectionLabel('Card AID'),
+        _MonoBlock(value: cardLabel ?? d.displayId),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C1C1E),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFF3A3A3C)),
+          ),
+          child: Row(
+            children: const [
+              Icon(Icons.contactless, size: 16, color: Color(0xFF8E8E93)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'No SSH credential attached yet. Import your id_*_sk stub '
+                  'to enable hardware FIDO2 signing.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                ),
+              ),
+            ],
+          ),
+        ),
       ];
     }
 

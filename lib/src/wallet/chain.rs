@@ -13,14 +13,26 @@ use crate::sync_store::ChainRef;
 // `from_chain_name` matches greedily (e.g. "certified-device-id" before
 // "device-id", otherwise "…-certified-device-id" is mis-parsed).
 pub const KNOWN_KINDS: &[&str] = &[
-    "yubikey-ref",
+    "yubikey-gpg",
+    "yubikey-fido",
     "ssh-key",
+    "fido2-key",
     "pgp-key",
     "authority-key",
     "certified-device-id",
     "device-id",
     "key-order",
 ];
+
+/// Derive a stable, short fingerprint component from opaque key bytes.
+///
+/// Used by payload kinds that carry no natural identifier (e.g. `fido2-key`,
+/// whose SSH fingerprint is not stored verbatim).  Ten bytes of SHA-256 keeps
+/// chain names readable while making collisions negligible for a wallet.
+pub fn content_fingerprint(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(bytes)[..10])
+}
 
 /// Wallet-level chain identifier: a (fingerprint, kind) pair.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,9 +80,9 @@ mod tests {
 
     #[test]
     fn known_kinds_parse() {
-        let c = ChainName::from_chain_name("0006_17684870-yubikey-ref").unwrap();
+        let c = ChainName::from_chain_name("0006_17684870-yubikey-gpg").unwrap();
         assert_eq!(c.fingerprint, "0006_17684870");
-        assert_eq!(c.kind, "yubikey-ref");
+        assert_eq!(c.kind, "yubikey-gpg");
 
         let c = ChainName::from_chain_name("SHA256_abc123-ssh-key").unwrap();
         assert_eq!(c.fingerprint, "SHA256_abc123");
@@ -90,10 +102,10 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let cn = ChainName::new("0006:17684870", "yubikey-ref");
+        let cn = ChainName::new("0006:17684870", "yubikey-gpg");
         let name = cn.to_chain_ref().name;
         let parsed = ChainName::from_chain_name(&name).unwrap();
         assert_eq!(parsed.fingerprint, "0006_17684870");
-        assert_eq!(parsed.kind, "yubikey-ref");
+        assert_eq!(parsed.kind, "yubikey-gpg");
     }
 }

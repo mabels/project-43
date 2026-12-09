@@ -2,7 +2,7 @@ pub mod subcmd;
 
 use anyhow::{Context, Result};
 #[cfg(feature = "pcsc")]
-use p43::wallet::YubikeyRef;
+use p43::wallet::YubikeyGpgRef;
 use p43::wallet::{FilePgpKey, PgpCredential, WalletPayload};
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -93,7 +93,7 @@ pub fn run(cmd: PgpCmd, store_dir: &std::path::Path, passphrase: Option<String>)
 enum PgpCred {
     File(FilePgpKey),
     #[cfg(feature = "pcsc")]
-    Card(YubikeyRef),
+    Card(YubikeyGpgRef),
 }
 
 fn load_pgp_cred(store_dir: &std::path::Path, passphrase: Option<&str>) -> Result<PgpCred> {
@@ -106,7 +106,7 @@ fn load_pgp_cred(store_dir: &std::path::Path, passphrase: Option<&str>) -> Resul
         };
         match payload {
             WalletPayload::PgpKey(k) => return Ok(PgpCred::File(k)),
-            WalletPayload::YubikeyRef(r) => {
+            WalletPayload::YubikeyGpgRef(r) => {
                 #[cfg(feature = "pcsc")]
                 return Ok(PgpCred::Card(r));
                 #[cfg(not(feature = "pcsc"))]
@@ -137,7 +137,7 @@ fn unlock_wallet(store_dir: &std::path::Path, passphrase: Option<&str>) -> Resul
     Ok(gate_key.random.to_vec())
 }
 
-// ── Dispatch — routes to FilePgpKey or YubikeyRef impl ───────────────────────
+// ── Dispatch — routes to FilePgpKey or YubikeyGpgRef impl ───────────────────────
 
 fn dispatch_sign(cred: &PgpCred, data: &[u8]) -> Result<String> {
     match cred {

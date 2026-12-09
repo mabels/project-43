@@ -24,6 +24,8 @@ those rather than duplicate them.
 | 0008 | [Multi-tier secret retention (auth × TTL × isolation)](0008-multi-tier-secret-retention.md) | Proposed |
 | 0009 | [One-time device key & authority transfer over the bus](0009-device-key-transfer-over-bus.md) | Proposed |
 | 0010 | [Rust-owned wallet session & zero-Dart secret handling](0010-rust-owned-wallet-session.md) | Proposed |
+| 0011 | [FIDO2/CTAP2 backend in central wallet & proxied SSH signing](0011-fido2-ctap2-wallet-backend.md) | Proposed |
+| 0012 | [FIDO2/CTAP2 agent — browser-facing authenticator over the bus](0012-fido2-ctap2-agent.md) | Proposed |
 
 > Note: numbers 0004–0007 are each used twice (two independent ADR streams
 > merged without renumbering). New ADRs continue from 0008.

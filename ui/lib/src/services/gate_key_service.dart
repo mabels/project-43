@@ -111,6 +111,11 @@ class GateKeyService {
   Future<String> unlock({
     required Future<String?> Function() passphraseProvider,
   }) async {
+    // Consume any "keep the HUD open for the YubiKey phase" request. Set by
+    // the sign flow before unlocking; manual unlocks leave it false.
+    final holdBiometricPanel = BiometricService.holdForNextUnlock;
+    BiometricService.holdForNextUnlock = false;
+
     // Biometric path — try SE first.
     final bio = await _storage.read(key: _kBioMasterKey);
     if (bio != null) {
@@ -120,6 +125,7 @@ class GateKeyService {
             const channel = MethodChannel('p43/native_touch_id');
             return await channel.invokeMethod<bool>('authenticate', {
                   'reason': 'Unlock p43 wallet',
+                  'hold': holdBiometricPanel,
                 }) ??
                 false;
           } else {

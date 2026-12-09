@@ -20,7 +20,7 @@ class _KeyListScreenState extends State<KeyListScreen> {
 
   // ── action buttons ──────────────────────────────────────────────────────────
 
-  void _addYubiKey() {
+  void _addYubiKeyGpg() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -32,7 +32,41 @@ class _KeyListScreenState extends State<KeyListScreen> {
         walletMasterHex: widget.walletMasterHex!,
         parentContext: context,
         onAdded: _reload,
-        initialKind: AddCredentialKind.yubikey,
+        initialKind: AddCredentialKind.yubikeyGpg,
+      ),
+    );
+  }
+
+  void _addYubiKeyFido() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => AddCredentialSheet(
+        walletMasterHex: widget.walletMasterHex!,
+        parentContext: context,
+        onAdded: _reload,
+        initialKind: AddCredentialKind.yubikeyFido,
+      ),
+    );
+  }
+
+  void _addSoftwareFido2() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => AddCredentialSheet(
+        walletMasterHex: widget.walletMasterHex!,
+        parentContext: context,
+        onAdded: _reload,
+        initialKind: AddCredentialKind.fido2,
       ),
     );
   }
@@ -89,11 +123,25 @@ class _KeyListScreenState extends State<KeyListScreen> {
                 ),
                 const Spacer(),
                 if (unlocked) ...[
-                  // Add YubiKey reference
+                  // Add YubiKey GPG (OpenPGP) reference
                   IconButton(
                     icon: const Icon(Icons.credit_card_outlined, size: 20),
-                    tooltip: 'Add YubiKey reference',
-                    onPressed: _addYubiKey,
+                    tooltip: 'Add YubiKey GPG reference',
+                    onPressed: _addYubiKeyGpg,
+                    color: const Color(0xFF8E8E93),
+                  ),
+                  // Add YubiKey FIDO2 reference (hardware)
+                  IconButton(
+                    icon: const Icon(Icons.contactless, size: 20),
+                    tooltip: 'Add YubiKey FIDO reference',
+                    onPressed: _addYubiKeyFido,
+                    color: const Color(0xFF8E8E93),
+                  ),
+                  // Add software FIDO device (test credential)
+                  IconButton(
+                    icon: const Icon(Icons.fingerprint, size: 20),
+                    tooltip: 'Add software FIDO device',
+                    onPressed: _addSoftwareFido2,
                     color: const Color(0xFF8E8E93),
                   ),
                   // Import SSH or OpenPGP key

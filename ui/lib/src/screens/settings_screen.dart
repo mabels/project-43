@@ -4,6 +4,7 @@ import '../services/settings_service.dart';
 import 'matrix_login_screen.dart';
 import 'matrix_room_list_screen.dart';
 import 'settings/agent_section.dart';
+import 'settings/card_names_section.dart';
 import 'settings/gate_key_section.dart';
 import 'settings/shared_widgets.dart';
 import 'settings/telemetry_section.dart';
@@ -14,11 +15,13 @@ class SettingsScreen extends StatelessWidget {
     required this.loggedIn,
     required this.onLoggedIn,
     required this.onLoggedOut,
+    this.walletMasterHex,
   });
 
   final bool loggedIn;
   final VoidCallback onLoggedIn;
   final VoidCallback onLoggedOut;
+  final String? walletMasterHex;
 
   MaterialPageRoute<void> _matrixLoginRoute() {
     return MaterialPageRoute<void>(
@@ -134,6 +137,19 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
+
+              // ── YubiKey cards ─────────────────────────────────────────
+              const Divider(height: 32),
+              SettingsSectionHeader('YubiKey cards'),
+              CardNamesSection(walletMasterHex: walletMasterHex),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Give each card AID a friendly name. Names are shown in key '
+                  'details and the touch prompt.',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
+                ),
+              ),
 
               // ── Wallet security ───────────────────────────────────────
               const Divider(height: 32),

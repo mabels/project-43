@@ -21,11 +21,43 @@ class TouchIdHudPanel: NSPanel {
       super.keyDown(with: event)
     }
   }
+
+  @objc func skipPressed(_ sender: Any?) {
+    onCancel?()
+  }
+}
+
+class TouchPromptPanel: NSPanel {
+  var onSkip: (() -> Void)?
+
+  override var canBecomeKey: Bool {
+    return true
+  }
+
+  override func cancelOperation(_ sender: Any?) {
+    onSkip?()
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == 53 { // ESC key
+      onSkip?()
+    } else {
+      super.keyDown(with: event)
+    }
+  }
+
+  @objc func skipPressed(_ sender: Any?) {
+    onSkip?()
+  }
 }
 
 class MainFlutterWindow: NSWindow {
   private var currentAuthContext: LAContext?
   private var authPanel: TouchIdHudPanel?
+  private var touchPanel: TouchIdHudPanel?
+  /// Biometric HUD kept open after a successful unlock so the same panel can
+  /// continue into the YubiKey touch phase (combined approval).
+  private var heldSignPanel: TouchIdHudPanel?
   private var previousFrontmostApp: NSRunningApplication?
   private var isAuthenticating: Bool = false
 
@@ -83,6 +115,23 @@ class MainFlutterWindow: NSWindow {
         }
         result(nil)
 
+      case "showTouchPrompt":
+        let args = call.arguments as? [String: Any]
+        let reason = args?["reason"] as? String ?? "Approve SSH sign request"
+        let card = args?["card"] as? String
+        let phase = args?["phase"] as? String ?? "touch"
+        self.showTouchPrompt(
+          reason: reason,
+          card: card,
+          phase: phase,
+          channel: channel
+        )
+        result(nil)
+
+      case "hideTouchPrompt":
+        self.hideTouchPrompt()
+        result(nil)
+
       case "authenticate":
         guard !self.isAuthenticating else {
           result(FlutterError(code: "BUSY", message: "Biometric authentication already in progress", details: nil))
@@ -94,6 +143,10 @@ class MainFlutterWindow: NSWindow {
           result(FlutterError(code: "INVALID_ARGS", message: "Missing reason", details: nil))
           return
         }
+
+        // When `hold` is true, keep the HUD open after a successful unlock so
+        // the same panel can continue into the YubiKey touch phase.
+        let hold = (args["hold"] as? Bool) ?? false
 
         self.isAuthenticating = true
 
@@ -194,14 +247,30 @@ class MainFlutterWindow: NSWindow {
           cardStack.centerYAnchor.constraint(equalTo: visualEffect.centerYAnchor),
         ])
 
+        weak let weakSelf = self
         var finished = false
         let finishAuth = { (success: Bool) in
           guard !finished else { return }
           finished = true
           self.isAuthenticating = false
+          self.currentAuthContext = nil
+
+          if success && hold {
+            // Keep this exact panel open for the YubiKey phase. Flutter calls
+            // showTouchPrompt(), which reuses it; the panel closes only when
+            // the touch finishes (or Skip/Escape is pressed).
+            self.authPanel = nil
+            self.heldSignPanel = panel
+            panel.onCancel = {
+              weakSelf?.hideTouchPrompt()
+              channel.invokeMethod("touchPromptSkipped", arguments: nil)
+            }
+            result(true)
+            return
+          }
+
           panel.close()
           self.authPanel = nil
-          self.currentAuthContext = nil
 
           if let prevApp = self.previousFrontmostApp {
             self.previousFrontmostApp = nil
@@ -238,5 +307,185 @@ class MainFlutterWindow: NSWindow {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  // MARK: - YubiKey touch prompt (native floating HUD, like Touch ID)
+
+  private func hideTouchPrompt() {
+    touchPanel?.close()
+    touchPanel = nil
+    heldSignPanel?.close()
+    heldSignPanel = nil
+  }
+
+  private func showTouchPrompt(
+    reason: String,
+    card: String?,
+    phase: String,
+    channel: FlutterMethodChannel
+  ) {
+    guard let screen = NSScreen.main ?? self.screen else { return }
+
+    let cardWidth: CGFloat = 420
+    let cardHeight: CGFloat = 132
+    let originX = round(screen.visibleFrame.midX - (cardWidth / 2.0))
+    let originY = round(screen.visibleFrame.midY - (cardHeight / 2.0))
+    let rect = NSRect(x: originX, y: originY, width: cardWidth, height: cardHeight)
+
+    // Reuse the biometric HUD if it was held open after a successful unlock,
+    // so the combined flow stays in one panel and closes only when both the
+    // unlock and the touch are done (or the user skips).
+    let panel: TouchIdHudPanel
+    if let held = heldSignPanel {
+      heldSignPanel = nil
+      panel = held
+      panel.setFrame(rect, display: true)
+    } else if let existing = touchPanel {
+      // Advance the same panel from "connect" to "touch".
+      panel = existing
+      panel.setFrame(rect, display: true)
+    } else {
+      hideTouchPrompt()
+      let created = TouchIdHudPanel(
+        contentRect: rect,
+        styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered,
+        defer: false
+      )
+      created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      panel = created
+    }
+    panel.isFloatingPanel = true
+    panel.level = .floating
+    panel.backgroundColor = .clear
+    panel.isOpaque = false
+    panel.hasShadow = true
+
+    let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: rect.size))
+    effect.material = .hudWindow
+    effect.state = .active
+    effect.wantsLayer = true
+    effect.layer?.cornerRadius = 18
+    effect.layer?.masksToBounds = true
+    effect.layer?.borderWidth = 0.5
+    effect.layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor
+    panel.contentView = effect
+
+    // Top row: app icon · p43 / reason · fingerprint glyph
+    let iconView = NSImageView()
+    iconView.image = NSImage(named: NSImage.applicationIconName)
+      ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    iconView.imageScaling = .scaleProportionallyUpOrDown
+    iconView.wantsLayer = true
+    iconView.layer?.cornerRadius = 9
+    iconView.layer?.masksToBounds = true
+    iconView.translatesAutoresizingMaskIntoConstraints = false
+    iconView.widthAnchor.constraint(equalToConstant: 38).isActive = true
+    iconView.heightAnchor.constraint(equalToConstant: 38).isActive = true
+
+    let titleLabel = NSTextField(labelWithString: "p43")
+    titleLabel.font = NSFont.systemFont(ofSize: 15, weight: .bold)
+    titleLabel.textColor = .labelColor
+
+    let reasonLabel = NSTextField(labelWithString: reason)
+    reasonLabel.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+    reasonLabel.textColor = .secondaryLabelColor
+    reasonLabel.lineBreakMode = .byTruncatingTail
+    reasonLabel.maximumNumberOfLines = 1
+
+    let textStack = NSStackView(views: [titleLabel, reasonLabel])
+    textStack.orientation = .vertical
+    textStack.alignment = .leading
+    textStack.spacing = 2
+    textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+    if let card, !card.isEmpty {
+      let cardLabel = NSTextField(labelWithString: card)
+      cardLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+      cardLabel.textColor = .tertiaryLabelColor
+      cardLabel.lineBreakMode = .byTruncatingMiddle
+      cardLabel.maximumNumberOfLines = 1
+      textStack.addArrangedSubview(cardLabel)
+    }
+
+    let glyphView = NSImageView()
+    if let symbol = NSImage(systemSymbolName: "touchid", accessibilityDescription: nil) {
+      glyphView.image = symbol
+      glyphView.contentTintColor = .systemBlue
+    }
+    glyphView.translatesAutoresizingMaskIntoConstraints = false
+    glyphView.widthAnchor.constraint(equalToConstant: 38).isActive = true
+    glyphView.heightAnchor.constraint(equalToConstant: 38).isActive = true
+
+    let topRow = NSStackView(views: [iconView, textStack, glyphView])
+    topRow.orientation = .horizontal
+    topRow.alignment = .centerY
+    topRow.spacing = 12
+
+    // Bottom row: spinner · instruction · Skip
+    let spinner = NSProgressIndicator()
+    spinner.style = .spinning
+    spinner.controlSize = .small
+    spinner.translatesAutoresizingMaskIntoConstraints = false
+    spinner.widthAnchor.constraint(equalToConstant: 16).isActive = true
+    spinner.heightAnchor.constraint(equalToConstant: 16).isActive = true
+    spinner.startAnimation(nil)
+
+    let instructionText: String
+    switch phase {
+    case "connect":
+      instructionText = "Connect the YubiKey to continue."
+    case "preparing":
+      instructionText = "Preparing to sign…"
+    case "wrong":
+      instructionText = "This is not the requested YubiKey. Insert the requested one."
+    default:
+      instructionText = "Press the button on your YubiKey to approve."
+    }
+    let instruction = NSTextField(labelWithString: instructionText)
+    instruction.font = NSFont.systemFont(ofSize: 12)
+    instruction.textColor = .secondaryLabelColor
+    instruction.lineBreakMode = .byWordWrapping
+    instruction.maximumNumberOfLines = 2
+    instruction.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+    let skipButton = NSButton(
+      title: "Skip",
+      target: panel,
+      action: #selector(TouchIdHudPanel.skipPressed(_:))
+    )
+    skipButton.isBordered = false
+    skipButton.contentTintColor = .linkColor
+    skipButton.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+    skipButton.translatesAutoresizingMaskIntoConstraints = false
+
+    let bottomRow = NSStackView(views: [spinner, instruction, skipButton])
+    bottomRow.orientation = .horizontal
+    bottomRow.alignment = .centerY
+    bottomRow.spacing = 8
+
+    let mainStack = NSStackView(views: [topRow, bottomRow])
+    mainStack.orientation = .vertical
+    mainStack.alignment = .leading
+    mainStack.spacing = 14
+    mainStack.translatesAutoresizingMaskIntoConstraints = false
+    effect.addSubview(mainStack)
+
+    NSLayoutConstraint.activate([
+      mainStack.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 18),
+      mainStack.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -18),
+      mainStack.centerYAnchor.constraint(equalTo: effect.centerYAnchor),
+      topRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+      bottomRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+    ])
+
+    panel.onCancel = { [weak self] in
+      self?.hideTouchPrompt()
+      channel.invokeMethod("touchPromptSkipped", arguments: nil)
+    }
+
+    self.touchPanel = panel
+    panel.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
   }
 }

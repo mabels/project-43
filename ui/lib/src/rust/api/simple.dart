@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'simple.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `make_nfc_transmit_fn`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `nfc_bridge_cell`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `resolve_wallet_yubikey_pin`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_ssh_public_keys`
+// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `make_nfc_transmit_fn`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `nfc_bridge_cell`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `resolve_wallet_yubikey_pin`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_sign_lock`, `wallet_ssh_public_keys`, `yubikey_fido_sign`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InProcessAgentState`, `InProcessSession`, `NfcApduBridge`, `PendingListKeys`, `PendingSign`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `request_identities`, `sign`
 
@@ -283,11 +283,58 @@ Future<void> mxRespondListKeys({
   masterHex: masterHex,
 );
 
+/// Returns `true` when `fingerprint` belongs to a hardware `yubikey-fido`
+/// credential, so the UI can show a "Touch the YubiKey" prompt.
+Future<bool> walletSignNeedsTouch({
+  required String fingerprint,
+  required String masterHex,
+}) => RustLib.instance.api.crateApiSimpleWalletSignNeedsTouch(
+  fingerprint: fingerprint,
+  masterHex: masterHex,
+);
+
+/// Card AID for a hardware FIDO credential identified by SSH fingerprint.
+///
+/// Used to show which YubiKey is being asked for in the native touch prompt.
+Future<String?> walletFidoCardId({
+  required String fingerprint,
+  required String masterHex,
+}) => RustLib.instance.api.crateApiSimpleWalletFidoCardId(
+  fingerprint: fingerprint,
+  masterHex: masterHex,
+);
+
+/// Card AID for a wallet entry (YubiKey GPG or FIDO), if applicable.
+Future<String?> walletCardId({
+  required String masterHex,
+  required String chainName,
+}) => RustLib.instance.api.crateApiSimpleWalletCardId(
+  masterHex: masterHex,
+  chainName: chainName,
+);
+
+/// Connected FIDO2 HID device paths (macOS). Empty elsewhere.
+Future<List<String>> fidoDevicePaths() =>
+    RustLib.instance.api.crateApiSimpleFidoDevicePaths();
+
+/// Whether a hardware FIDO assertion is currently waiting for a touch.
+Future<bool> fidoTouchPending() =>
+    RustLib.instance.api.crateApiSimpleFidoTouchPending();
+
+/// Recorded FIDO HID path for a hardware FIDO credential (by SSH fingerprint).
+Future<String?> walletFidoDevicePath({
+  required String fingerprint,
+  required String masterHex,
+}) => RustLib.instance.api.crateApiSimpleWalletFidoDevicePath(
+  fingerprint: fingerprint,
+  masterHex: masterHex,
+);
+
 /// Approve an `ssh.sign_request` using wallet credentials.
 ///
 /// - `SshKey`    : in-memory sign, no dialog needed (private bytes already
 ///   decrypted by the wallet AES-GCM layer).
-/// - `YubikeyRef`: opens the card, verifies the stored PIN, signs via the AUTH
+/// - `YubikeyGpgRef`: opens the card, verifies the stored PIN, signs via the AUTH
 ///   slot — no PIN dialog needed.
 Future<void> mxRespondSignWallet({
   required String roomId,
@@ -937,6 +984,20 @@ Future<bool> gateKeyIsConfigured() =>
 Future<List<WalletEntry>> walletListWithIds({required String masterHex}) =>
     RustLib.instance.api.crateApiSimpleWalletListWithIds(masterHex: masterHex);
 
+/// Enable or disable a key for SSH/agent exposure.
+///
+/// Appends a new wallet version with the updated flag; the change is sealed by
+/// the gate-key like every other payload.
+Future<void> walletSetKeyEnabled({
+  required String chainName,
+  required bool enabled,
+  required String masterHex,
+}) => RustLib.instance.api.crateApiSimpleWalletSetKeyEnabled(
+  chainName: chainName,
+  enabled: enabled,
+  masterHex: masterHex,
+);
+
 /// Persist the user-defined order of wallet entries (`"<fingerprint>-<kind>"` chain names).
 ///
 /// Controls both the Flutter Keys list order and the order emitted to `ssh-add -l`.
@@ -953,12 +1014,69 @@ Future<void> walletSetKeyOrder({
 /// Reads the card fingerprint from the connected card, stores
 /// {label, pin} in the wallet encrypted with [master_hex].
 /// If [card_ident] is None, uses the first connected card.
-Future<void> walletAddYubikeyRef({
+Future<void> walletAddYubikeyGpgRef({
   required String masterHex,
   required String label,
   required String pin,
   String? cardIdent,
-}) => RustLib.instance.api.crateApiSimpleWalletAddYubikeyRef(
+}) => RustLib.instance.api.crateApiSimpleWalletAddYubikeyGpgRef(
+  masterHex: masterHex,
+  label: label,
+  pin: pin,
+  cardIdent: cardIdent,
+);
+
+/// Add a YubiKey FIDO2 card reference to the wallet (card AID + PIN).
+///
+/// This alone cannot sign — import an `sk-*` stub with
+/// [`wallet_import_yubikey_fido_sk`] to attach a credential and enable SSH
+/// signing via CTAP2 on the connected device.
+Future<void> walletAddYubikeyFidoRef({
+  required String masterHex,
+  required String label,
+  required String pin,
+  String? cardIdent,
+}) => RustLib.instance.api.crateApiSimpleWalletAddYubikeyFidoRef(
+  masterHex: masterHex,
+  label: label,
+  pin: pin,
+  cardIdent: cardIdent,
+);
+
+/// Import an existing OpenSSH `sk-*` security-key stub as a signable
+/// `yubikey-fido` credential.
+///
+/// Extracts the FIDO credential handle, application and SSH public key from
+/// the private-key file (`id_ed25519_sk` / `id_ecdsa_sk`), then stores them in
+/// the wallet. The YubiKey stays the key holder — signing uses CTAP2 on the
+/// device. Returns the SSH `SHA256:…` fingerprint.
+Future<String> walletImportYubikeyFidoSk({
+  required String masterHex,
+  required List<int> privateKeyBytes,
+  String? keyPassphrase,
+  String? fidoPin,
+  String? cardIdent,
+  required String label,
+}) => RustLib.instance.api.crateApiSimpleWalletImportYubikeyFidoSk(
+  masterHex: masterHex,
+  privateKeyBytes: privateKeyBytes,
+  keyPassphrase: keyPassphrase,
+  fidoPin: fidoPin,
+  cardIdent: cardIdent,
+  label: label,
+);
+
+/// Enroll a fresh SSH `sk-*` credential on a connected YubiKey via CTAP2
+/// `makeCredential`, and store it as a signable `yubikey-fido` entry.
+///
+/// The user must touch the key during enrollment. macOS only for now.
+/// Returns the SSH `SHA256:…` fingerprint.
+Future<String> walletEnrollYubikeyFido({
+  required String masterHex,
+  required String label,
+  String? pin,
+  String? cardIdent,
+}) => RustLib.instance.api.crateApiSimpleWalletEnrollYubikeyFido(
   masterHex: masterHex,
   label: label,
   pin: pin,
@@ -980,6 +1098,20 @@ Future<String> walletAddSshKey({
   privateKeyBytes: privateKeyBytes,
   sshPassphrase: sshPassphrase,
   comment: comment,
+);
+
+/// Add a **software** FIDO2 security-key credential to the wallet.
+///
+/// Generates a fresh Ed25519 seed and credential handle and stores them in a
+/// `fido2-key` entry.  The resulting key is an OpenSSH `sk-ssh-ed25519` key
+/// that signs via the software authenticator — no hardware involved.  Returns
+/// the SSH `SHA256:…` fingerprint.
+Future<String> walletAddSoftwareFido2({
+  required String masterHex,
+  required String label,
+}) => RustLib.instance.api.crateApiSimpleWalletAddSoftwareFido2(
+  masterHex: masterHex,
+  label: label,
 );
 
 /// Read the full detail for a single wallet entry identified by its chain name.
@@ -1019,7 +1151,7 @@ Future<WalletPgpKeyInfo> walletGetPgpKeyInfo({
   chainName: chainName,
 );
 
-/// Read all three card slots for a `yubikey-ref` wallet entry and return them
+/// Read all three card slots for a `yubikey-gpg` wallet entry and return them
 /// in the same [`WalletPgpKeyInfo`] shape used by PGP keys.
 ///
 /// Each slot becomes a [`SubkeyInfo`] with its SSH public key (where the card
@@ -1716,13 +1848,13 @@ class SubkeyInfo {
 
 /// Detail view of a single wallet credential.
 class WalletCredentialDetail {
-  /// `"yubikey-ref"` or `"ssh-key"`.
+  /// `"yubikey-gpg"` or `"ssh-key"`.
   final String kind;
 
   /// Human-readable label / comment.
   final String label;
 
-  /// Card AID (yubikey-ref) or `SHA256:…` fingerprint (ssh-key).
+  /// Card AID (yubikey-gpg) or `SHA256:…` fingerprint (ssh-key).
   final String displayId;
 
   /// Full OpenSSH `authorized_keys` line.
@@ -1766,16 +1898,29 @@ class WalletEntry {
   final String chainId;
   final String label;
 
+  /// Whether this key is enabled for SSH/agent exposure.
+  final bool enabled;
+
+  /// YubiKey card AID for `yubikey-gpg` / `yubikey-fido` entries.
+  final String? cardId;
+
   const WalletEntry({
     required this.chainName,
     required this.kind,
     required this.chainId,
     required this.label,
+    required this.enabled,
+    this.cardId,
   });
 
   @override
   int get hashCode =>
-      chainName.hashCode ^ kind.hashCode ^ chainId.hashCode ^ label.hashCode;
+      chainName.hashCode ^
+      kind.hashCode ^
+      chainId.hashCode ^
+      label.hashCode ^
+      enabled.hashCode ^
+      cardId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1785,7 +1930,9 @@ class WalletEntry {
           chainName == other.chainName &&
           kind == other.kind &&
           chainId == other.chainId &&
-          label == other.label;
+          label == other.label &&
+          enabled == other.enabled &&
+          cardId == other.cardId;
 }
 
 /// Full detail for a wallet PGP key — UID, algorithm, subkeys, armored pubkey.

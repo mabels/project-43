@@ -89,6 +89,12 @@ Future<void> _initRustLib() async {
       return;
     }
   }
+  if (Platform.isAndroid) {
+    await RustLib.init(
+      externalLibrary: ExternalLibrary.open('librust_lib_p43.so'),
+    );
+    return;
+  }
   await RustLib.init();
 }
 
@@ -555,6 +561,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
             loggedIn: _loggedIn,
             onLoggedIn: _onLoggedIn,
             onLoggedOut: _onLoggedOut,
+            walletMasterHex: _walletMasterHex,
           ),
         ],
       ),

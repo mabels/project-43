@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 509684958;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1249729705;
 
 // Section: executor
 
@@ -992,6 +992,70 @@ fn wire__crate__api__simple__delete_key_impl(
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__fido_device_paths_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "fido_device_paths",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::simple::fido_device_paths())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__fido_touch_pending_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "fido_touch_pending",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::simple::fido_touch_pending())?;
+                    std::result::Result::Ok(output_ok)
+                })())
             }
         },
     )
@@ -3442,6 +3506,45 @@ fn wire__crate__api__simple__wallet_add_pgp_key_impl(
         },
     )
 }
+fn wire__crate__api__simple__wallet_add_software_fido2_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_add_software_fido2",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            let api_label = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::simple::wallet_add_software_fido2(
+                            api_master_hex,
+                            api_label,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__simple__wallet_add_ssh_key_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3485,7 +3588,7 @@ fn wire__crate__api__simple__wallet_add_ssh_key_impl(
         },
     )
 }
-fn wire__crate__api__simple__wallet_add_yubikey_ref_impl(
+fn wire__crate__api__simple__wallet_add_yubikey_fido_ref_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3493,7 +3596,7 @@ fn wire__crate__api__simple__wallet_add_yubikey_ref_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "wallet_add_yubikey_ref",
+            debug_name: "wallet_add_yubikey_fido_ref",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -3515,7 +3618,7 @@ fn wire__crate__api__simple__wallet_add_yubikey_ref_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::simple::wallet_add_yubikey_ref(
+                        let output_ok = crate::api::simple::wallet_add_yubikey_fido_ref(
                             api_master_hex,
                             api_label,
                             api_pin,
@@ -3524,6 +3627,203 @@ fn wire__crate__api__simple__wallet_add_yubikey_ref_impl(
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__wallet_add_yubikey_gpg_ref_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_add_yubikey_gpg_ref",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            let api_label = <String>::sse_decode(&mut deserializer);
+            let api_pin = <String>::sse_decode(&mut deserializer);
+            let api_card_ident = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::simple::wallet_add_yubikey_gpg_ref(
+                            api_master_hex,
+                            api_label,
+                            api_pin,
+                            api_card_ident,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__wallet_card_id_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_card_id",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            let api_chain_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::simple::wallet_card_id(
+                        api_master_hex,
+                        api_chain_name,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__wallet_enroll_yubikey_fido_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_enroll_yubikey_fido",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            let api_label = <String>::sse_decode(&mut deserializer);
+            let api_pin = <Option<String>>::sse_decode(&mut deserializer);
+            let api_card_ident = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::simple::wallet_enroll_yubikey_fido(
+                            api_master_hex,
+                            api_label,
+                            api_pin,
+                            api_card_ident,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__wallet_fido_card_id_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_fido_card_id",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_fingerprint = <String>::sse_decode(&mut deserializer);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::simple::wallet_fido_card_id(
+                        api_fingerprint,
+                        api_master_hex,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__wallet_fido_device_path_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_fido_device_path",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_fingerprint = <String>::sse_decode(&mut deserializer);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::simple::wallet_fido_device_path(
+                        api_fingerprint,
+                        api_master_hex,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
             }
         },
     )
@@ -3680,6 +3980,53 @@ fn wire__crate__api__simple__wallet_has_authority_impl(
         },
     )
 }
+fn wire__crate__api__simple__wallet_import_yubikey_fido_sk_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_import_yubikey_fido_sk",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            let api_private_key_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_key_passphrase = <Option<String>>::sse_decode(&mut deserializer);
+            let api_fido_pin = <Option<String>>::sse_decode(&mut deserializer);
+            let api_card_ident = <Option<String>>::sse_decode(&mut deserializer);
+            let api_label = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::simple::wallet_import_yubikey_fido_sk(
+                            api_master_hex,
+                            api_private_key_bytes,
+                            api_key_passphrase,
+                            api_fido_pin,
+                            api_card_ident,
+                            api_label,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__simple__wallet_init_authority_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3789,6 +4136,47 @@ fn wire__crate__api__simple__wallet_remove_entry_impl(
         },
     )
 }
+fn wire__crate__api__simple__wallet_set_key_enabled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_set_key_enabled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_chain_name = <String>::sse_decode(&mut deserializer);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::simple::wallet_set_key_enabled(
+                            api_chain_name,
+                            api_enabled,
+                            api_master_hex,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__simple__wallet_set_key_order_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3822,6 +4210,43 @@ fn wire__crate__api__simple__wallet_set_key_order_impl(
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
+            }
+        },
+    )
+}
+fn wire__crate__api__simple__wallet_sign_needs_touch_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallet_sign_needs_touch",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_fingerprint = <String>::sse_decode(&mut deserializer);
+            let api_master_hex = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::simple::wallet_sign_needs_touch(
+                        api_fingerprint,
+                        api_master_hex,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
             }
         },
     )
@@ -4604,11 +5029,15 @@ impl SseDecode for crate::api::simple::WalletEntry {
         let mut var_kind = <String>::sse_decode(deserializer);
         let mut var_chainId = <String>::sse_decode(deserializer);
         let mut var_label = <String>::sse_decode(deserializer);
+        let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_cardId = <Option<String>>::sse_decode(deserializer);
         return crate::api::simple::WalletEntry {
             chain_name: var_chainName,
             kind: var_kind,
             chain_id: var_chainId,
             label: var_label,
+            enabled: var_enabled,
+            card_id: var_cardId,
         };
     }
 }
@@ -4732,177 +5161,225 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         25 => wire__crate__api__simple__delete_key_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__simple__gate_key_change_passphrase_impl(
+        26 => wire__crate__api__simple__fido_device_paths_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__simple__fido_touch_pending_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__simple__gate_key_change_passphrase_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__simple__gate_key_create_impl(port, ptr, rust_vec_len, data_len),
-        28 => {
+        29 => wire__crate__api__simple__gate_key_create_impl(port, ptr, rust_vec_len, data_len),
+        30 => {
             wire__crate__api__simple__gate_key_is_configured_impl(port, ptr, rust_vec_len, data_len)
         }
-        29 => wire__crate__api__simple__gate_key_list_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__simple__gate_key_revoke_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__simple__gate_key_seal_passphrase_impl(
+        31 => wire__crate__api__simple__gate_key_list_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__simple__gate_key_revoke_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__simple__gate_key_seal_passphrase_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__simple__gate_key_verify_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__simple__generate_key_impl(port, ptr, rust_vec_len, data_len),
-        34 => {
+        34 => wire__crate__api__simple__gate_key_verify_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__simple__generate_key_impl(port, ptr, rust_vec_len, data_len),
+        36 => {
             wire__crate__api__simple__get_card_pin_retries_impl(port, ptr, rust_vec_len, data_len)
         }
-        35 => wire__crate__api__simple__get_private_key_armored_impl(
+        37 => wire__crate__api__simple__get_private_key_armored_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => {
+        38 => {
             wire__crate__api__simple__get_public_key_armored_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => {
+        39 => {
             wire__crate__api__simple__get_public_key_openssh_impl(port, ptr, rust_vec_len, data_len)
         }
-        38 => wire__crate__api__simple__get_ssh_key_details_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__simple__has_cached_card_pin_impl(port, ptr, rust_vec_len, data_len),
-        40 => {
+        40 => wire__crate__api__simple__get_ssh_key_details_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__simple__has_cached_card_pin_impl(port, ptr, rust_vec_len, data_len),
+        42 => {
             wire__crate__api__simple__has_cached_passphrase_impl(port, ptr, rust_vec_len, data_len)
         }
-        41 => wire__crate__api__simple__import_card_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__simple__import_openpgp_key_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__simple__import_ssh_key_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__simple__init_telemetry_impl(port, ptr, rust_vec_len, data_len),
-        46 => {
+        43 => wire__crate__api__simple__import_card_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__simple__import_openpgp_key_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__simple__import_ssh_key_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__simple__init_telemetry_impl(port, ptr, rust_vec_len, data_len),
+        48 => {
             wire__crate__api__simple__list_connected_cards_impl(port, ptr, rust_vec_len, data_len)
         }
-        47 => wire__crate__api__simple__list_keys_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__simple__lock_all_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__simple__mx_clear_caches_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__simple__mx_confirm_verify_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__simple__mx_force_reconnect_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__simple__mx_get_agent_room_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__simple__mx_is_logged_in_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__simple__mx_join_room_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__simple__mx_list_devices_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__simple__mx_list_rooms_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__simple__mx_listen_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__simple__mx_listen_all_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__simple__mx_login_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__simple__mx_logout_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__simple__mx_prime_passphrase_cache_impl(
+        49 => wire__crate__api__simple__list_keys_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__simple__lock_all_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__simple__mx_clear_caches_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__simple__mx_confirm_verify_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__simple__mx_force_reconnect_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__simple__mx_get_agent_room_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__simple__mx_is_logged_in_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__simple__mx_join_room_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__simple__mx_list_devices_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__simple__mx_list_rooms_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__simple__mx_listen_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__simple__mx_listen_all_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__simple__mx_login_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__simple__mx_logout_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__simple__mx_prime_passphrase_cache_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        62 => {
+        64 => {
             wire__crate__api__simple__mx_purge_room_history_impl(port, ptr, rust_vec_len, data_len)
         }
-        63 => wire__crate__api__simple__mx_reject_sign_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__simple__mx_respond_csr_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__simple__mx_respond_csr_from_session_impl(
+        65 => wire__crate__api__simple__mx_reject_sign_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__simple__mx_respond_csr_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__simple__mx_respond_csr_from_session_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => {
+        68 => {
             wire__crate__api__simple__mx_respond_list_keys_impl(port, ptr, rust_vec_len, data_len)
         }
-        67 => wire__crate__api__simple__mx_respond_sign_impl(port, ptr, rust_vec_len, data_len),
-        68 => {
+        69 => wire__crate__api__simple__mx_respond_sign_impl(port, ptr, rust_vec_len, data_len),
+        70 => {
             wire__crate__api__simple__mx_respond_sign_cached_impl(port, ptr, rust_vec_len, data_len)
         }
-        69 => {
+        71 => {
             wire__crate__api__simple__mx_respond_sign_card_impl(port, ptr, rust_vec_len, data_len)
         }
-        70 => wire__crate__api__simple__mx_respond_sign_card_cached_impl(
+        72 => wire__crate__api__simple__mx_respond_sign_card_cached_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        71 => {
+        73 => {
             wire__crate__api__simple__mx_respond_sign_wallet_impl(port, ptr, rust_vec_len, data_len)
         }
-        72 => wire__crate__api__simple__mx_restore_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__simple__mx_send_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__simple__mx_set_agent_room_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__simple__mx_set_cache_key_enabled_impl(
+        74 => wire__crate__api__simple__mx_restore_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__simple__mx_send_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__simple__mx_set_agent_room_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__simple__mx_set_cache_key_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        76 => wire__crate__api__simple__mx_set_message_max_age_hours_impl(
+        78 => wire__crate__api__simple__mx_set_message_max_age_hours_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        77 => wire__crate__api__simple__mx_start_verify_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__simple__nfc_apdu_reply_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__simple__nfc_apdu_stream_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__simple__nfc_read_card_info_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__simple__register_card_ident_impl(port, ptr, rust_vec_len, data_len),
-        82 => {
+        79 => wire__crate__api__simple__mx_start_verify_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__simple__nfc_apdu_reply_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__simple__nfc_apdu_stream_impl(port, ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__simple__nfc_read_card_info_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__simple__register_card_ident_impl(port, ptr, rust_vec_len, data_len),
+        84 => {
             wire__crate__api__simple__set_active_traceparent_impl(port, ptr, rust_vec_len, data_len)
         }
-        83 => wire__crate__api__simple__set_key_enabled_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__simple__set_store_dir_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__simple__shutdown_telemetry_impl(port, ptr, rust_vec_len, data_len),
-        86 => {
+        85 => wire__crate__api__simple__set_key_enabled_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__simple__set_store_dir_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__simple__shutdown_telemetry_impl(port, ptr, rust_vec_len, data_len),
+        88 => {
             wire__crate__api__simple__ssh_agent_is_running_impl(port, ptr, rust_vec_len, data_len)
         }
-        87 => {
+        89 => {
             wire__crate__api__simple__ssh_agent_socket_path_impl(port, ptr, rust_vec_len, data_len)
         }
-        88 => wire__crate__api__simple__ssh_agent_start_impl(port, ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__simple__ssh_agent_stop_impl(port, ptr, rust_vec_len, data_len),
-        90 => {
+        90 => wire__crate__api__simple__ssh_agent_start_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__simple__ssh_agent_stop_impl(port, ptr, rust_vec_len, data_len),
+        92 => {
             wire__crate__api__simple__verify_key_passphrase_impl(port, ptr, rust_vec_len, data_len)
         }
-        91 => wire__crate__api__simple__wallet_add_pgp_key_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__simple__wallet_add_ssh_key_impl(port, ptr, rust_vec_len, data_len),
-        93 => {
-            wire__crate__api__simple__wallet_add_yubikey_ref_impl(port, ptr, rust_vec_len, data_len)
+        93 => wire__crate__api__simple__wallet_add_pgp_key_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__simple__wallet_add_software_fido2_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        95 => wire__crate__api__simple__wallet_add_ssh_key_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__simple__wallet_add_yubikey_fido_ref_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        97 => wire__crate__api__simple__wallet_add_yubikey_gpg_ref_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        98 => wire__crate__api__simple__wallet_card_id_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__simple__wallet_enroll_yubikey_fido_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        100 => {
+            wire__crate__api__simple__wallet_fido_card_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        94 => {
+        101 => wire__crate__api__simple__wallet_fido_device_path_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        102 => {
             wire__crate__api__simple__wallet_get_credential_impl(port, ptr, rust_vec_len, data_len)
         }
-        95 => wire__crate__api__simple__wallet_get_pgp_key_info_impl(
+        103 => wire__crate__api__simple__wallet_get_pgp_key_info_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => wire__crate__api__simple__wallet_get_yubikey_info_impl(
+        104 => wire__crate__api__simple__wallet_get_yubikey_info_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        97 => {
+        105 => {
             wire__crate__api__simple__wallet_has_authority_impl(port, ptr, rust_vec_len, data_len)
         }
-        98 => {
+        106 => wire__crate__api__simple__wallet_import_yubikey_fido_sk_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        107 => {
             wire__crate__api__simple__wallet_init_authority_impl(port, ptr, rust_vec_len, data_len)
         }
-        99 => {
+        108 => {
             wire__crate__api__simple__wallet_list_with_ids_impl(port, ptr, rust_vec_len, data_len)
         }
-        100 => {
+        109 => {
             wire__crate__api__simple__wallet_remove_entry_impl(port, ptr, rust_vec_len, data_len)
         }
-        101 => {
+        110 => {
+            wire__crate__api__simple__wallet_set_key_enabled_impl(port, ptr, rust_vec_len, data_len)
+        }
+        111 => {
             wire__crate__api__simple__wallet_set_key_order_impl(port, ptr, rust_vec_len, data_len)
         }
-        102 => {
+        112 => wire__crate__api__simple__wallet_sign_needs_touch_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        113 => {
             wire__crate__api__simple__wallet_unlock_session_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -5482,6 +5959,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::simple::WalletEntry {
             self.kind.into_into_dart().into_dart(),
             self.chain_id.into_into_dart().into_dart(),
             self.label.into_into_dart().into_dart(),
+            self.enabled.into_into_dart().into_dart(),
+            self.card_id.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6095,6 +6574,8 @@ impl SseEncode for crate::api::simple::WalletEntry {
         <String>::sse_encode(self.kind, serializer);
         <String>::sse_encode(self.chain_id, serializer);
         <String>::sse_encode(self.label, serializer);
+        <bool>::sse_encode(self.enabled, serializer);
+        <Option<String>>::sse_encode(self.card_id, serializer);
     }
 }
 

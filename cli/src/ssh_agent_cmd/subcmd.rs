@@ -198,4 +198,17 @@ pub struct SshAgentArgs {
     /// [env: P43_GATE_PASSPHRASE]
     #[arg(long, env = "P43_GATE_PASSPHRASE", value_name = "PASSPHRASE")]
     pub wallet_passphrase: Option<String>,
+
+    /// Only advertise SSH identities with one of these SHA-256 fingerprints
+    /// (repeatable, Matrix mode only).
+    ///
+    /// Use when the server authorizes only a subset of the wallet's keys; it
+    /// prevents OpenSSH from offering every key and hitting
+    /// "Too many authentication failures".
+    #[arg(long = "identity", value_name = "SHA256:...")]
+    pub identities: Vec<String>,
+
+    /// Only advertise security-key (`sk-*`) identities (Matrix mode only).
+    #[arg(long)]
+    pub sk_only: bool,
 }

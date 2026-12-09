@@ -13,14 +13,16 @@ class BiometricGate {
 
   static Future<T> run<T>(Future<T> Function() action) {
     final completer = Completer<T>();
-    _chain = _chain.then((_) async {
-      try {
-        final res = await action();
-        completer.complete(res);
-      } catch (e, st) {
-        completer.completeError(e, st);
-      }
-    }).catchError((_) {});
+    _chain = _chain
+        .then((_) async {
+          try {
+            final res = await action();
+            completer.complete(res);
+          } catch (e, st) {
+            completer.completeError(e, st);
+          }
+        })
+        .catchError((_) {});
     return completer.future;
   }
 }
@@ -74,6 +76,12 @@ class SavedCredential {
 class BiometricService {
   BiometricService._();
   static final BiometricService instance = BiometricService._();
+
+  /// When true, the next macOS biometric `authenticate` call keeps its HUD
+  /// open after success so the caller can continue into the YubiKey touch
+  /// phase (one combined sign-approval panel). Consumed by
+  /// `GateKeyService.unlock`.
+  static bool holdForNextUnlock = false;
 
   final LocalAuthentication _auth = LocalAuthentication();
 

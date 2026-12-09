@@ -159,6 +159,10 @@ struct MatrixProxySession {
     /// Instant each request was enqueued, keyed by request_id.
     /// Populated in `forward()` when verbose; cleared by the on_sent consumer.
     send_instants: Arc<std::sync::Mutex<HashMap<String, std::time::Instant>>>,
+    /// When non-empty, only advertise identities with these SHA-256 fingerprints.
+    identity_filter: Vec<String>,
+    /// When true, only advertise `sk-*` security-key identities.
+    sk_only: bool,
 }
 
 impl MatrixProxySession {
@@ -169,6 +173,8 @@ impl MatrixProxySession {
         timeout: std::time::Duration,
         verbose: bool,
         send_instants: Arc<std::sync::Mutex<HashMap<String, std::time::Instant>>>,
+        identity_filter: Vec<String>,
+        sk_only: bool,
     ) -> Self {
         Self {
             pending,
@@ -177,6 +183,8 @@ impl MatrixProxySession {
             timeout,
             verbose,
             send_instants,
+            identity_filter,
+            sk_only,
         }
     }
 
@@ -287,18 +295,31 @@ impl ssh_agent_lib::agent::Session for MatrixProxySession {
             request_id: new_request_id(),
         });
         match self.forward(req).await? {
-            p43::protocol::Message::SshListKeysResponse(r) => r
-                .keys
-                .iter()
-                .map(|k| {
+            p43::protocol::Message::SshListKeysResponse(r) => {
+                let mut identities = Vec::new();
+                for k in &r.keys {
+                    if !self.identity_filter.is_empty()
+                        && !self.identity_filter.iter().any(|f| f == &k.fingerprint)
+                    {
+                        continue;
+                    }
                     let pk = ssh_key::public::PublicKey::from_bytes(&k.public_key)
                         .map_err(|e| aerr(e.to_string()))?;
-                    Ok(Identity {
+                    if self.sk_only
+                        && !matches!(
+                            pk.algorithm(),
+                            ssh_key::Algorithm::SkEd25519 | ssh_key::Algorithm::SkEcdsaSha2NistP256
+                        )
+                    {
+                        continue;
+                    }
+                    identities.push(Identity {
                         pubkey: pk.key_data().clone(),
                         comment: k.comment.clone(),
-                    })
-                })
-                .collect(),
+                    });
+                }
+                Ok(identities)
+            }
             p43::protocol::Message::Error(e) => Err(aerr(e.message)),
             _ => Err(aerr("unexpected response type")),
         }
@@ -1023,6 +1044,8 @@ fn run_matrix(
             std::time::Duration::from_secs(args.timeout_secs),
             args.verbose,
             send_instants,
+            args.identities.clone(),
+            args.sk_only,
         );
 
         eprintln!(

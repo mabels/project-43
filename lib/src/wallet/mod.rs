@@ -11,12 +11,12 @@ pub mod entry;
 #[cfg(test)]
 mod tests;
 
-pub use chain::{ChainName, KNOWN_KINDS};
+pub use chain::{content_fingerprint, ChainName, KNOWN_KINDS};
 pub use credential::KeyCredential;
 pub use credential::PgpCredential;
 pub use entry::{
-    AuthorityKeyPayload, CertifiedDeviceIdPayload, DeviceIdPayload, FilePgpKey, KeyOrderPayload,
-    KeySlot, SshKey, WalletPayload, YubikeyRef,
+    AuthorityKeyPayload, CertifiedDeviceIdPayload, DeviceIdPayload, Fido2Key, FilePgpKey,
+    KeyOrderPayload, KeySlot, SshKey, WalletPayload, YubikeyFidoRef, YubikeyGpgRef,
 };
 
 use anyhow::{Context, Result};
@@ -249,8 +249,11 @@ impl Wallet {
 /// Derive the wallet name string (`fingerprint-kind`) from a decoded payload.
 fn chain_name_for(payload: &WalletPayload) -> String {
     match payload {
-        WalletPayload::YubikeyRef(r) => {
-            format!("{}-yubikey-ref", r.card_fingerprint.replace(':', "_"))
+        WalletPayload::YubikeyGpgRef(r) => {
+            format!("{}-yubikey-gpg", r.card_fingerprint.replace(':', "_"))
+        }
+        WalletPayload::YubikeyFido(r) => {
+            format!("{}-yubikey-fido", r.chain_component())
         }
         WalletPayload::SshKey(k) => {
             // Re-derive the fingerprint from the private key bytes.
@@ -282,6 +285,9 @@ fn chain_name_for(payload: &WalletPayload) -> String {
                 format!("{}-ssh-key", hex::encode(&hash[..10]))
             }
         }
+        WalletPayload::Fido2Key(k) => {
+            format!("{}-fido2-key", content_fingerprint(&k.public_key))
+        }
         WalletPayload::PgpKey(k) => {
             // Use a sanitised label as the fingerprint component.
             let safe: String = k
@@ -312,7 +318,8 @@ fn chain_name_for(payload: &WalletPayload) -> String {
 /// Extract a human-readable display label/comment from a wallet payload.
 fn label_for(payload: &WalletPayload) -> String {
     match payload {
-        WalletPayload::YubikeyRef(r) => r.label.clone(),
+        WalletPayload::YubikeyGpgRef(r) => r.label.clone(),
+        WalletPayload::YubikeyFido(r) => r.label.clone(),
         WalletPayload::SshKey(k) => {
             if !k.comment.is_empty() {
                 k.comment.clone()
@@ -323,6 +330,7 @@ fn label_for(payload: &WalletPayload) -> String {
             }
         }
         WalletPayload::PgpKey(k) => k.label.clone(),
+        WalletPayload::Fido2Key(k) => k.comment.clone(),
         WalletPayload::AuthorityKey(_) => "Bus authority".to_owned(),
         WalletPayload::DeviceId(d) => d.label.clone(),
         WalletPayload::CertifiedDeviceId(d) => d.label.clone(),

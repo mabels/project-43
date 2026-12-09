@@ -29,6 +29,10 @@ pub mod sync_store;
 #[cfg(feature = "wallet")]
 pub mod wallet;
 
+/// FIDO2/CTAP2 security-key support (software authenticator today).
+#[cfg(all(feature = "wallet", feature = "ssh"))]
+pub mod fido2;
+
 #[cfg(feature = "kdbx")]
 pub mod kdbx;
 

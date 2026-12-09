@@ -70,7 +70,7 @@ class _ReceiveKeyPackageDialogState extends State<ReceiveKeyPackageDialog> {
       if (masterHex != null && masterHex.isNotEmpty) {
         try {
           final entries = await rust.walletListWithIds(masterHex: masterHex);
-          hasWalletYk = entries.any((e) => e.kind == 'yubikey-ref');
+          hasWalletYk = entries.any((e) => e.kind == 'yubikey-gpg');
         } catch (_) {}
       }
       final keys = await rust.listKeys();

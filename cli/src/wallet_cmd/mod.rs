@@ -5,7 +5,7 @@ use p43::gate_key::GateKeyStore;
 use p43::sync_store::KeyRef;
 use p43::util::resolve_secret;
 use p43::wallet::KeyCredential;
-use p43::wallet::{SshKey, Wallet, WalletPayload, YubikeyRef};
+use p43::wallet::{SshKey, Wallet, WalletPayload, YubikeyFidoRef, YubikeyGpgRef};
 use serde_bytes::ByteBuf;
 use std::path::{Path, PathBuf};
 use subcmd::WalletCmd;
@@ -60,8 +60,8 @@ pub fn run(cmd: WalletCmd, store_dir: &Path) -> Result<()> {
             let root_key = unlock(passphrase, store_dir)?;
             // Three forms accepted:
             //   "2"                          → index from `wallet list`
-            //   "0006_17684870-yubikey-ref"  → full chain name (fingerprint-kind)
-            //   "0006_17684870" yubikey-ref  → fingerprint + kind as separate args
+            //   "0006_17684870-yubikey-gpg"  → full chain name (fingerprint-kind)
+            //   "0006_17684870" yubikey-gpg  → fingerprint + kind as separate args
             let (resolved_fp, resolved_kind) = if let Ok(idx) = fingerprint.parse::<usize>() {
                 let entries = wallet.list_with_ids(&root_key)?;
                 let (e, _) = entries
@@ -92,7 +92,7 @@ pub fn run(cmd: WalletCmd, store_dir: &Path) -> Result<()> {
             }
         }
 
-        WalletCmd::AddYubikeyRef {
+        WalletCmd::AddYubikeyGpgRef {
             label,
             card,
             pin,
@@ -110,22 +110,63 @@ pub fn run(cmd: WalletCmd, store_dir: &Path) -> Result<()> {
             let root_key = unlock(passphrase, store_dir)?;
             let pin_val = resolve_secret(pin, "P43_CARD_PIN", "Card PIN: ")?;
             let fingerprint = &selected.ident;
-            let payload = WalletPayload::YubikeyRef(YubikeyRef {
+            let payload = WalletPayload::YubikeyGpgRef(YubikeyGpgRef {
                 version: 1,
                 card_fingerprint: fingerprint.clone(),
                 label: resolved_label,
                 pin: pin_val,
                 auth_pubkey_wire: None,
+                enabled: true,
             });
             wallet.put(
                 fingerprint,
-                "yubikey-ref",
+                "yubikey-gpg",
                 &payload,
                 &root_key,
                 direct_key_ref(store_dir)?,
                 &creator_id,
             )?;
-            println!("stored yubikey-ref for {fingerprint}");
+            println!("stored yubikey-gpg for {fingerprint}");
+        }
+
+        WalletCmd::AddYubikeyFidoRef {
+            label,
+            card,
+            pin,
+            passphrase,
+            creator_id,
+        } => {
+            let selected = select_card(card)?;
+            let resolved_label = label.unwrap_or_else(|| {
+                if selected.cardholder_name.is_empty() {
+                    selected.ident.clone()
+                } else {
+                    selected.cardholder_name.clone()
+                }
+            });
+            let root_key = unlock(passphrase, store_dir)?;
+            let pin_val = resolve_secret(pin, "P43_FIDO_PIN", "FIDO2 PIN: ")?;
+            let fingerprint = &selected.ident;
+            let payload = WalletPayload::YubikeyFido(YubikeyFidoRef {
+                version: 1,
+                card_fingerprint: fingerprint.clone(),
+                label: resolved_label,
+                pin: pin_val,
+                credential_id: None,
+                application: None,
+                public_key: None,
+                fido_path: None,
+                enabled: true,
+            });
+            wallet.put(
+                fingerprint,
+                "yubikey-fido",
+                &payload,
+                &root_key,
+                direct_key_ref(store_dir)?,
+                &creator_id,
+            )?;
+            println!("stored yubikey-fido for {fingerprint}");
         }
 
         WalletCmd::AddSshKey {
@@ -157,6 +198,7 @@ pub fn run(cmd: WalletCmd, store_dir: &Path) -> Result<()> {
                 version: 1,
                 private_key: ByteBuf::from(decrypted_bytes.as_bytes()),
                 comment: resolved_comment,
+                enabled: true,
             });
             wallet.put(
                 &fingerprint,
@@ -315,8 +357,14 @@ fn direct_key_ref(store_dir: &Path) -> Result<KeyRef> {
 
 fn payload_to_json(payload: &WalletPayload, show_secrets: bool) -> serde_json::Value {
     match payload {
-        WalletPayload::YubikeyRef(r) => serde_json::json!({
-            "kind":             "yubikey-ref",
+        WalletPayload::YubikeyGpgRef(r) => serde_json::json!({
+            "kind":             "yubikey-gpg",
+            "card_fingerprint": r.card_fingerprint,
+            "label":            r.label,
+            "pin":              if show_secrets { r.pin.clone() } else { "****".into() },
+        }),
+        WalletPayload::YubikeyFido(r) => serde_json::json!({
+            "kind":             "yubikey-fido",
             "card_fingerprint": r.card_fingerprint,
             "label":            r.label,
             "pin":              if show_secrets { r.pin.clone() } else { "****".into() },
@@ -370,6 +418,12 @@ fn payload_to_json(payload: &WalletPayload, show_secrets: bool) -> serde_json::V
             "device_id": d.device_id,
             "cert_bytes": if show_secrets { hex::encode(&*d.cert_bytes) } else { "(omitted)".into() },
         }),
+        WalletPayload::Fido2Key(k) => serde_json::json!({
+            "kind":        "fido2-key",
+            "label":       k.comment,
+            "application": k.application,
+            "public_key":  hex::encode(&*k.public_key),
+        }),
         WalletPayload::KeyOrder(ko) => serde_json::json!({
             "kind":  "key-order",
             "order": ko.order,
@@ -379,8 +433,17 @@ fn payload_to_json(payload: &WalletPayload, show_secrets: bool) -> serde_json::V
 
 fn print_payload(payload: &WalletPayload, show_secrets: bool) {
     match payload {
-        WalletPayload::YubikeyRef(r) => {
-            println!("kind:              yubikey-ref");
+        WalletPayload::YubikeyGpgRef(r) => {
+            println!("kind:              yubikey-gpg");
+            println!("card_fingerprint:  {}", r.card_fingerprint);
+            println!("label:             {}", r.label);
+            println!(
+                "pin:               {}",
+                if show_secrets { &r.pin } else { "****" }
+            );
+        }
+        WalletPayload::YubikeyFido(r) => {
+            println!("kind:              yubikey-fido");
             println!("card_fingerprint:  {}", r.card_fingerprint);
             println!("label:             {}", r.label);
             println!(
@@ -452,6 +515,12 @@ fn print_payload(payload: &WalletPayload, show_secrets: bool) {
                     a.cert_bytes.len()
                 );
             }
+        }
+        WalletPayload::Fido2Key(k) => {
+            println!("kind:              fido2-key");
+            println!("label:             {}", k.comment);
+            println!("application:       {}", k.application);
+            println!("public_key:        {}", hex::encode(&*k.public_key));
         }
         WalletPayload::KeyOrder(ko) => {
             println!("kind:              key-order");

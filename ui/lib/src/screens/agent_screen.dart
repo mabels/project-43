@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:p43/src/rust/api/simple.dart';
 import '../services/biometric_service.dart';
 import '../services/nfc_card_service.dart';
@@ -63,16 +64,232 @@ class _AgentScreenState extends State<AgentScreen> {
   /// waiters then reject their respective requests without showing a dialog.
   final Map<String, Completer<void>> _fingerprintGate = {};
 
+  /// Native (macOS) channel used for the Touch ID HUD; also carries the
+  /// floating "touch your YubiKey" panel so it appears over all apps.
+  static const _nativeTouchChannel = MethodChannel('p43/native_touch_id');
+
+  /// Modal shown while a hardware FIDO2 assertion is waiting for a touch.
+  BuildContext? _touchDialogCtx;
+  bool _touchDialogRequested = false;
+  VoidCallback? _touchSkip;
+
+  /// Set when Skip/Escape is pressed during the unlock phase, before the sign
+  /// flow has registered its touch callback.
+  bool _touchSkippedEarly = false;
+
+  /// Card label for the current hardware-FIDO sign (shown in the HUD).
+  String? _activeCardLabel;
+
+  /// Shows the "press the YubiKey button" prompt.
+  ///
+  /// Styled/positioned like the macOS Touch ID panel (compact card near the
+  /// top of the window) so the two approval prompts feel the same. Supports
+  /// Escape and an explicit Skip button.
+  void _showTouchDialog({
+    VoidCallback? onSkip,
+    String? cardLabel,
+    String phase = 'touch',
+  }) {
+    if (!mounted) return;
+    _touchSkip = onSkip;
+
+    // macOS: use a native floating HUD (same mechanism/placement as the
+    // Touch ID prompt) so it sits above other apps, not inside the window.
+    // Re-invoking with a different phase reuses the same panel
+    // (connect → touch).
+    if (Platform.isMacOS) {
+      _touchDialogRequested = true;
+      _nativeTouchChannel.invokeMethod('showTouchPrompt', {
+        'reason': 'Approve SSH sign request',
+        'card': cardLabel,
+        'phase': phase,
+      });
+      return;
+    }
+
+    if (_touchDialogRequested) return;
+    _touchDialogRequested = true;
+
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: 'YubiKey touch',
+      barrierColor: const Color(0x22000000),
+      transitionDuration: const Duration(milliseconds: 120),
+      pageBuilder: (ctx, _, __) {
+        _touchDialogCtx = ctx;
+
+        void skip() {
+          final cb = _touchSkip;
+          _hideTouchDialog();
+          cb?.call();
+        }
+
+        if (!_touchDialogRequested) {
+          // The assertion already returned before the dialog mounted.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (ctx.mounted) Navigator.of(ctx, rootNavigator: true).pop();
+          });
+        }
+
+        return SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): skip,
+                },
+                child: Focus(
+                  autofocus: true,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      width: 420,
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2C2C2E),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFF3A3A3C)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black54,
+                            blurRadius: 24,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.shield_outlined,
+                                color: Color(0xFF64D2FF),
+                                size: 26,
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'p43',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Approve SSH sign request',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFFAEAEB2),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.fingerprint,
+                                size: 40,
+                                color: Color(0xFF64D2FF),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                          const Row(
+                            children: [
+                              SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFF64D2FF),
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Press the button on your YubiKey to '
+                                  'approve.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Color(0xFFAEAEB2),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                onPressed: skip,
+                                child: const Text('Skip'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ).whenComplete(() {
+      _touchDialogCtx = null;
+      _touchDialogRequested = false;
+      _touchSkip = null;
+    });
+  }
+
+  /// Dismisses the touch dialog once the assertion returns.
+  void _hideTouchDialog() {
+    if (Platform.isMacOS) {
+      _touchSkip = null;
+      _touchDialogRequested = false;
+      _nativeTouchChannel.invokeMethod('hideTouchPrompt');
+      return;
+    }
+    _touchDialogRequested = false;
+    final ctx = _touchDialogCtx;
+    _touchDialogCtx = null;
+    _touchSkip = null;
+    if (ctx != null && ctx.mounted) {
+      Navigator.of(ctx, rootNavigator: true).pop();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _loadAgentRoom();
     _subscribeToStream();
+
+    // Native macOS touch panel: Skip / Escape closes it and reports back.
+    _nativeTouchChannel.setMethodCallHandler((call) async {
+      if (call.method == 'touchPromptSkipped') {
+        _touchSkippedEarly = true;
+        final cb = _touchSkip;
+        _touchSkip = null;
+        _touchDialogRequested = false;
+        cb?.call();
+      }
+    });
   }
 
   @override
   void dispose() {
     _agentSub?.cancel();
+    _nativeTouchChannel.setMethodCallHandler(null);
     super.dispose();
   }
 
@@ -281,6 +498,10 @@ class _AgentScreenState extends State<AgentScreen> {
     // ── Gate-holder path ───────────────────────────────────────────────────
     final gate = Completer<void>();
     _fingerprintGate[fp] = gate;
+    // If this gate fails with no waiter attached, don't surface an unhandled
+    // async error (which would crash the Flutter zone); waiters still observe
+    // the error through their own `await`.
+    unawaited(gate.future.catchError((_) {}));
 
     try {
       await _acquireAndSign(roomId, entry, isCardKey, fp);
@@ -328,12 +549,122 @@ class _AgentScreenState extends State<AgentScreen> {
       // Re-bring window to front — the notification shown earlier may have
       // stolen macOS focus between the start of _handleSignEvent and here.
       WindowService.instance.bringToFront();
+      // Keep the biometric HUD open after unlock so it can continue into the
+      // YubiKey touch phase as one combined prompt.
+      BiometricService.holdForNextUnlock = true;
       masterHex = await widget.onWalletUnlock!();
+    }
+    if (_touchSkippedEarly) {
+      _touchSkippedEarly = false;
+      _hideTouchDialog();
+      throw 'cancelled';
     }
     if (masterHex != null) {
       try {
         debugPrint('[p43::agent] path=wallet  $requestId');
         _updateStatus(requestId, RequestStatus.responding);
+        final needsTouch = await walletSignNeedsTouch(
+          fingerprint: fp,
+          masterHex: masterHex,
+        );
+        if (needsTouch) {
+          final cardId = await walletFidoCardId(
+            fingerprint: fp,
+            masterHex: masterHex,
+          );
+          final cardName = cardId == null
+              ? null
+              : SettingsService.instance.cardName(cardId);
+          final cardLabel = cardId == null
+              ? null
+              : ((cardName == null || cardName.isEmpty)
+                    ? cardId
+                    : '$cardName · $cardId');
+
+          _activeCardLabel = cardLabel;
+
+          if (Platform.isMacOS) {
+            // Wait until at least one authenticator is connected.
+            while (true) {
+              final paths = await fidoDevicePaths();
+              if (paths.isNotEmpty) break;
+              _showTouchDialog(
+                phase: 'connect',
+                cardLabel: cardLabel,
+                onSkip: () {
+                  unawaited(_rejectSign(requestId));
+                },
+              );
+              if (_touchSkippedEarly) {
+                _touchSkippedEarly = false;
+                _hideTouchDialog();
+                throw 'cancelled';
+              }
+              await Future.delayed(const Duration(milliseconds: 500));
+            }
+            if (_touchSkippedEarly) {
+              _touchSkippedEarly = false;
+              _hideTouchDialog();
+              throw 'cancelled';
+            }
+
+            // The signer first probes each connected key without a touch. Only
+            // switch to the "press" prompt once the real assertion is actually
+            // waiting — otherwise an early press fires the key's OTP slot.
+            _showTouchDialog(
+              phase: 'preparing',
+              cardLabel: cardLabel,
+              onSkip: () {
+                unawaited(_rejectSign(requestId));
+              },
+            );
+            final poll = Timer.periodic(const Duration(milliseconds: 150), (
+              _,
+            ) async {
+              if (!_touchSkippedEarly && await fidoTouchPending()) {
+                _showTouchDialog(
+                  phase: 'touch',
+                  cardLabel: cardLabel,
+                  onSkip: () {
+                    unawaited(_rejectSign(requestId));
+                  },
+                );
+              }
+            });
+            try {
+              await mxRespondSignWallet(
+                roomId: roomId,
+                requestId: requestId,
+                masterHex: masterHex,
+              );
+            } finally {
+              poll.cancel();
+              _hideTouchDialog();
+            }
+            return;
+          }
+
+          // Non-macOS fallback (hardware FIDO signing is macOS-only today).
+          _showTouchDialog(
+            cardLabel: cardLabel,
+            onSkip: () {
+              unawaited(_rejectSign(requestId));
+            },
+          );
+          try {
+            await mxRespondSignWallet(
+              roomId: roomId,
+              requestId: requestId,
+              masterHex: masterHex,
+            );
+          } finally {
+            _hideTouchDialog();
+          }
+          return;
+        }
+
+        // No touch needed (software / OpenPGP key): sign directly.
+        _hideTouchDialog();
         await mxRespondSignWallet(
           roomId: roomId,
           requestId: requestId,
@@ -341,6 +672,23 @@ class _AgentScreenState extends State<AgentScreen> {
         );
         return;
       } catch (e) {
+        _hideTouchDialog();
+        final msg = e.toString();
+        if (msg.contains('YUBIKEY_WRONG_KEY') ||
+            msg.contains('YUBIKEY_NOT_CONNECTED') ||
+            msg.contains('YUBIKEY_AMBIGUOUS')) {
+          // Hardware FIDO failure — do NOT fall through to passphrase/biometric.
+          debugPrint('[p43::agent] hardware FIDO error: $e');
+          _showTouchDialog(
+            phase: msg.contains('YUBIKEY_WRONG_KEY') ? 'wrong' : 'connect',
+            cardLabel: _activeCardLabel,
+            onSkip: () {
+              unawaited(_rejectSign(requestId));
+            },
+          );
+          _updateStatusWithError(requestId, e);
+          return;
+        }
         if (Platform.isIOS &&
             e.toString().contains('NFC APDU stream is not active')) {
           debugPrint('[p43::agent] path=wallet+nfc  $requestId');
@@ -464,11 +812,30 @@ class _AgentScreenState extends State<AgentScreen> {
   }
 
   /// Call the Rust cached-sign variant for a waiter (gate already complete).
+  ///
+  /// Wallet-backed keys (soft keys and hardware `yubikey-fido`) have no
+  /// passphrase cache, so when the wallet is unlocked we re-sign through it.
+  /// Legacy key-store keys fall back to `mxRespondSignCached`.
   Future<void> _signCached(
     String roomId,
     String requestId,
     bool isCardKey,
   ) async {
+    final masterHex = widget.walletMasterHex;
+    if (masterHex != null) {
+      try {
+        await mxRespondSignWallet(
+          roomId: roomId,
+          requestId: requestId,
+          masterHex: masterHex,
+        );
+        return;
+      } catch (e) {
+        debugPrint(
+          '[p43::agent] wallet re-sign miss $requestId, falling back: $e',
+        );
+      }
+    }
     if (isCardKey) {
       await mxRespondSignCardCached(roomId: roomId, requestId: requestId);
     } else {

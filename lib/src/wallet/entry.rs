@@ -24,9 +24,9 @@ pub enum WalletPayload {
 
     /// Reference to a YubiKey used for FIDO2/CTAP2 (hardware).
     ///
-    /// Stores only the card AID and FIDO2 PIN.  Credential handles are not kept
-    /// here, and hardware signing (CTAP2 `getAssertion`) is not implemented yet
-    /// — see ADR 0011.
+    /// Stores the card AID, optional FIDO2 PIN, and optional SSH `sk-*`
+    /// credential handle (`credential_id`, `application`, `public_key`,
+    /// `fido_path`) for hardware signing via CTAP2 `getAssertion` — see ADR 0011.
     #[serde(rename = "yubikey-fido")]
     YubikeyFido(YubikeyFidoRef),
 

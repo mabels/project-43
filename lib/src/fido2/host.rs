@@ -16,6 +16,7 @@ use rand::Rng as _;
 use ssh_key::{Algorithm, PublicKey};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, OnceLock};
+use zeroize::Zeroizing;
 
 /// A freshly enrolled SSH security-key credential.
 pub struct Enrollment {
@@ -110,7 +111,7 @@ pub fn sign_ssh_sk(
     let application = application.to_owned();
     let credential_id = credential_id.to_vec();
     let data = data.to_vec();
-    let pin = pin.map(str::to_owned);
+    let pin = pin.map(|p| Zeroizing::new(p.to_owned()));
     let device_path = device_path.map(str::to_owned);
 
     run_on_fido_thread(move || {
@@ -139,6 +140,8 @@ pub fn sign_ssh_sk(
         // key that holds the credential can decrypt the handle: a foreign key
         // returns INVALID_CREDENTIAL/NO_CREDENTIALS, while the right key either
         // signs (if UP isn't enforced) or asks for UP/PIN.
+        // Note: on authenticators where `up=false` succeeds, this probe increments
+        // `signCount` once before the real assertion (harmless for SSH).
         let mut selected: Option<FidoKeyHid> = None;
         let mut last_err: Option<anyhow::Error> = None;
         for (_path, param) in ordered {
@@ -193,7 +196,7 @@ pub fn sign_ssh_sk(
         let builder =
             GetAssertionArgsBuilder::new(&application, &data).credential_id(&credential_id);
         let builder = match pin.as_deref() {
-            Some(pin) => builder.pin(pin),
+            Some(pin) => builder.pin(pin.as_str()),
             None => builder.without_pin_and_uv(),
         };
         // Mark the touch window so the UI prompts only while the key is
@@ -220,13 +223,16 @@ pub fn sign_ssh_sk(
 /// Enroll a fresh SSH `sk-*` credential on the connected FIDO2 device.
 ///
 /// Runs CTAP2 `authenticatorMakeCredential` with rp id `application` (`"ssh:"`),
-/// an ES256 key, and no user verification. The user must touch the key to
-/// approve. The returned public key is already in SSH wire format.
+/// preferring Ed25519 and falling back to ES256 on older authenticators. The
+/// user must touch the key to approve. The returned public key is already in
+/// SSH wire format.
 pub fn enroll_ssh_sk(application: &str, label: &str, pin: Option<&str>) -> Result<Enrollment> {
     let application = application.to_owned();
     let label = label.to_owned();
-    let pin = pin.map(str::to_owned);
-    run_on_fido_thread(move || enroll_ssh_sk_inner(&application, &label, pin.as_deref()))
+    let pin = pin.map(|p| Zeroizing::new(p.to_owned()));
+    run_on_fido_thread(move || {
+        enroll_ssh_sk_inner(&application, &label, pin.as_deref().map(String::as_str))
+    })
 }
 
 fn enroll_ssh_sk_inner(application: &str, label: &str, pin: Option<&str>) -> Result<Enrollment> {
@@ -240,18 +246,32 @@ fn enroll_ssh_sk_inner(application: &str, label: &str, pin: Option<&str>) -> Res
     rand::rng().fill_bytes(&mut challenge);
 
     let user = PublicKeyCredentialUserEntity::new(Some(&user_id), Some(label), Some(label));
-    let builder = MakeCredentialArgsBuilder::new(application, &challenge)
-        .user_entity(&user)
-        .key_type(CredentialSupportedKeyType::Ecdsa256);
-    // SSH sk keys are not UV-protected; only send a PIN if explicitly given.
-    let builder = match pin {
-        Some(pin) => builder.pin(pin),
-        None => builder.without_pin_and_uv(),
+    let build_args = |key_type| {
+        let builder = MakeCredentialArgsBuilder::new(application, &challenge)
+            .user_entity(&user)
+            .key_type(key_type);
+        // SSH sk keys are not UV-protected; only send a PIN if explicitly given.
+        match pin {
+            Some(pin) => builder.pin(pin),
+            None => builder.without_pin_and_uv(),
+        }
+        .build()
     };
 
-    let att = device
-        .make_credential_with_args(&builder.build())
-        .context("CTAP2 makeCredential failed (touch the key to enroll)")?;
+    TOUCH_PENDING.store(true, Ordering::SeqCst);
+    let touch_guard = TouchPendingGuard;
+    let att_result = match device.make_credential_with_args(&build_args(
+        CredentialSupportedKeyType::Ed25519,
+    )) {
+        Ok(att) => Ok(att),
+        Err(e) if format!("{e:#}").contains("UNSUPPORTED_ALGORITHM") => {
+            device.make_credential_with_args(&build_args(CredentialSupportedKeyType::Ecdsa256))
+        }
+        Err(e) => Err(e),
+    };
+    drop(touch_guard);
+
+    let att = att_result.context("CTAP2 makeCredential failed (touch the key to enroll)")?;
 
     let public_key_wire = ssh_sk_public_key_from_cose(
         att.credential_publickey.key_type,

@@ -24,6 +24,7 @@ use rand::Rng as _;
 use sha2::{Digest, Sha256};
 use ssh_key::public::{Ed25519PublicKey, SkEd25519};
 use ssh_key::{Algorithm, PublicKey, Signature};
+use zeroize::Zeroizing;
 
 /// Default FIDO/U2F application string used by OpenSSH `sk-*` keys.
 pub const DEFAULT_APPLICATION: &str = "ssh:";
@@ -35,7 +36,7 @@ const FLAG_USER_PRESENCE: u8 = 0x01;
 #[derive(Clone)]
 pub struct SoftwareFido2 {
     application: String,
-    seed: [u8; 32],
+    seed: Zeroizing<[u8; 32]>,
 }
 
 impl SoftwareFido2 {
@@ -53,7 +54,7 @@ impl SoftwareFido2 {
         Ok((
             Self {
                 application: application.into(),
-                seed,
+                seed: Zeroizing::new(seed),
             },
             credential_id,
         ))
@@ -66,7 +67,7 @@ impl SoftwareFido2 {
             .map_err(|_| anyhow::anyhow!("FIDO2 Ed25519 seed must be 32 bytes"))?;
         Ok(Self {
             application: application.into(),
-            seed,
+            seed: Zeroizing::new(seed),
         })
     }
 
@@ -110,24 +111,17 @@ impl SoftwareFido2 {
     pub fn sign(&self, data: &[u8], user_presence: bool, counter: u32) -> Result<Vec<u8>> {
         let flags = if user_presence { FLAG_USER_PRESENCE } else { 0 };
 
-        let mut signed = Vec::with_capacity(32 + 5 + 32);
-        signed.extend(Sha256::digest(self.application.as_bytes()));
-        signed.push(flags);
-        signed.extend(counter.to_be_bytes());
+        let mut auth_data = Vec::with_capacity(32 + 5);
+        auth_data.extend(Sha256::digest(self.application.as_bytes()));
+        auth_data.push(flags);
+        auth_data.extend(counter.to_be_bytes());
+
+        let mut signed = Vec::with_capacity(auth_data.len() + 32);
+        signed.extend_from_slice(&auth_data);
         signed.extend(Sha256::digest(data));
 
         let sig = self.signing_key().sign(&signed);
-
-        let mut sig_data = Vec::with_capacity(64 + 5);
-        sig_data.extend(sig.to_bytes());
-        sig_data.push(flags);
-        sig_data.extend(counter.to_be_bytes());
-
-        let ssh_sig = Signature::new(Algorithm::SkEd25519, sig_data)
-            .map_err(|e| anyhow::anyhow!("build sk signature: {e}"))?;
-        ssh_sig
-            .try_into()
-            .map_err(|e: ssh_key::Error| anyhow::anyhow!("encode sk signature: {e}"))
+        assemble_sk_signature(Algorithm::SkEd25519, &auth_data, &sig.to_bytes())
     }
 }
 

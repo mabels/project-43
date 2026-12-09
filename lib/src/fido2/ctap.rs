@@ -105,7 +105,7 @@ impl GetInfoDevice {
             ),
         ]);
 
-        let mut buf = Vec::new();
+        let mut buf = vec![status::SUCCESS];
         ciborium::into_writer(&map, &mut buf).context("encode getInfo CBOR")?;
         Ok(buf)
     }
@@ -141,10 +141,11 @@ mod tests {
     fn get_info_cbor_shape() {
         let dev = GetInfoDevice::default();
         let bytes = dev.get_info().unwrap();
-        // 5-entry CBOR map.
-        assert_eq!(bytes[0], 0xA5);
+        // Leading CTAP2 status::SUCCESS byte followed by a 5-entry CBOR map.
+        assert_eq!(bytes[0], status::SUCCESS);
+        assert_eq!(bytes[1], 0xA5);
 
-        let map = decode(&bytes);
+        let map = decode(&bytes[1..]);
         let Value::Map(entries) = map else {
             panic!("expected map");
         };
@@ -175,7 +176,8 @@ mod tests {
     fn dispatch_get_info() {
         let dev = GetInfoDevice::default();
         let resp = dispatch(&dev, &[command::GET_INFO]).unwrap();
-        assert_eq!(resp[0], 0xA5);
+        assert_eq!(resp[0], status::SUCCESS);
+        assert_eq!(resp[1], 0xA5);
     }
 
     #[test]

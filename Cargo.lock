@@ -3784,7 +3784,7 @@ dependencies = [
  "opentelemetry_sdk",
  "p256",
  "pgp",
- "rand 0.8.8",
+ "rand 0.10.4",
  "rpassword",
  "rsa",
  "secrecy",

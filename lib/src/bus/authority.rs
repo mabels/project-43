@@ -24,7 +24,7 @@
 use anyhow::{Context, Result};
 use pgp::composed::{ArmorOptions, Deserializable, MessageBuilder, SignedPublicKey};
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use rand::thread_rng;
+use rand::{thread_rng, RngCore as _};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufReader};
 use std::path::Path;
@@ -104,8 +104,9 @@ pub struct AuthorityKey {
 impl AuthorityKey {
     /// Generate a fresh keypair.
     pub fn generate() -> Self {
-        use rand::rngs::OsRng;
-        let signing = ed25519_dalek::SigningKey::generate(&mut OsRng);
+        let mut seed = [0u8; 32];
+        thread_rng().fill_bytes(&mut seed);
+        let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
         let ecdh = StaticSecret::random();
         Self { signing, ecdh }
     }
@@ -177,8 +178,9 @@ struct AuthoritySecret {
 pub fn generate_and_encrypt(
     recipient_paths: &[&Path],
 ) -> Result<(AuthorityKey, AuthorityPub, Vec<u8>)> {
-    use rand::rngs::OsRng;
-    let signing = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let mut seed = [0u8; 32];
+    thread_rng().fill_bytes(&mut seed);
+    let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
     let ecdh = StaticSecret::random();
 
     let secret = AuthoritySecret {

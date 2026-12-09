@@ -9,8 +9,8 @@ use anyhow::{Context, Result};
 use hkdf::Hkdf;
 use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
-use sha1::{Digest as Sha1Digest, Sha1};
-use sha2::Sha256;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 // ── Item id (SHA-1, 20 bytes) ─────────────────────────────────────────────────
@@ -22,7 +22,7 @@ pub struct ItemId(pub ByteBuf);
 impl ItemId {
     /// Derive from arbitrary bytes (e.g. ciphertext for root, or prev id).
     pub fn from_bytes(b: &[u8]) -> Self {
-        let hash = Sha1::digest(b);
+        let hash = <Sha1 as sha1::Digest>::digest(b);
         Self(ByteBuf::from(hash.as_slice().to_vec()))
     }
 

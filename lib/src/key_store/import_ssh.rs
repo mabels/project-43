@@ -23,7 +23,7 @@ use pgp::types::{
     EddsaLegacyPublicParams, KeyVersion, PacketHeaderVersion, Password, PlainSecretParams,
     PublicParams, RsaPublicParams, S2kParams, SecretParams, SignedUser, Tag, Timestamp,
 };
-use rand::thread_rng;
+use rand08::thread_rng;
 use rsa::BigUint;
 use ssh_key::private::KeypairData;
 use ssh_key::PrivateKey;

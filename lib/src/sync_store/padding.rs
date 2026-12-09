@@ -29,9 +29,8 @@
 //! Both paths store `orig_len` in the 4-byte prefix.  `unpad` always returns
 //! exactly `orig_len` bytes regardless of what follows the payload.
 
-use aes_gcm::aead::OsRng;
 use anyhow::{bail, Result};
-use rand::RngCore;
+use rand::Rng;
 
 /// Payloads shorter than this many bytes get a random salt inserted before
 /// the deterministic padding to prevent size fingerprinting.
@@ -49,7 +48,7 @@ pub fn pad(payload: &[u8]) -> Vec<u8> {
     let salt = if orig_len < SHORT_THRESHOLD {
         let salt_len = SHORT_THRESHOLD - orig_len;
         let mut buf = vec![0u8; salt_len];
-        OsRng.fill_bytes(&mut buf);
+        rand::rng().fill_bytes(&mut buf);
         buf
     } else {
         vec![]

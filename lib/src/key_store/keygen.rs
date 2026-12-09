@@ -10,7 +10,7 @@ use pgp::composed::{
 use pgp::crypto::ecc_curve::ECCCurve;
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use rand::thread_rng;
+use rand08::thread_rng;
 use smallvec::smallvec;
 
 /// Generate a new OpenPGP key with sign + encrypt + auth subkeys.

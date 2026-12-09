@@ -12,14 +12,14 @@
 //! 4. Verify inner signature against sender cert's `sign_pubkey`.
 
 use aes_gcm::{
-    aead::{Aead, AeadCore, KeyInit},
+    aead::{Aead, AeadCore, KeyInit, OsRng},
     Aes256Gcm, Nonce,
 };
 use anyhow::{Context, Result};
 use coset::{iana, CoseSign1Builder, HeaderBuilder, TaggedCborSerializable};
 use ed25519_dalek::{Verifier, VerifyingKey};
 use hkdf::Hkdf;
-use rand::{rngs::OsRng, RngCore as _};
+use rand::Rng as _;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
@@ -226,7 +226,7 @@ pub fn seal_protocol_message(
 
     let body = super::csr::cbor_encode(message)?;
     let mut id_bytes = [0u8; 16];
-    OsRng.fill_bytes(&mut id_bytes);
+    rand::rng().fill_bytes(&mut id_bytes);
     let payload = MsgPayload {
         msg_id: hex::encode(id_bytes),
         timestamp: super::csr::unix_now()?,

@@ -258,12 +258,12 @@ mod tests {
 
     #[test]
     fn exactly_init_capacity() {
-        round_trip(1, cmd::MSG, &vec![0xAB; INIT_DATA_SIZE]);
+        round_trip(1, cmd::MSG, &[0xAB; INIT_DATA_SIZE]);
     }
 
     #[test]
     fn one_continuation() {
-        round_trip(1, cmd::MSG, &vec![0xCD; INIT_DATA_SIZE + 1]);
+        round_trip(1, cmd::MSG, &[0xCD; INIT_DATA_SIZE + 1]);
     }
 
     #[test]
@@ -287,12 +287,12 @@ mod tests {
 
     #[test]
     fn oversized_rejected() {
-        assert!(encode(1, cmd::MSG, &vec![0u8; MAX_MESSAGE_SIZE + 1]).is_err());
+        assert!(encode(1, cmd::MSG, &[0u8; MAX_MESSAGE_SIZE + 1]).is_err());
     }
 
     #[test]
     fn bad_sequence_rejected() {
-        let mut packets = encode(1, cmd::MSG, &vec![0u8; 200]).unwrap();
+        let mut packets = encode(1, cmd::MSG, &[0u8; 200]).unwrap();
         let mut asm = Assembler::new();
         assert!(asm.feed(&packets[0]).unwrap().is_none());
         // Corrupt the first continuation's sequence number.

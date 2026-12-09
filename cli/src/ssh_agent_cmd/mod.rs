@@ -166,6 +166,7 @@ struct MatrixProxySession {
 }
 
 impl MatrixProxySession {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         pending: PendingMap,
         outbound_tx: mpsc::UnboundedSender<p43::bus::OutboundBusMessage>,

@@ -24,7 +24,7 @@
 use anyhow::{Context, Result};
 use pgp::composed::{ArmorOptions, Deserializable, MessageBuilder, SignedPublicKey};
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use rand::{thread_rng, RngCore as _};
+use rand08::{thread_rng, RngCore as _};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufReader};
 use std::path::Path;

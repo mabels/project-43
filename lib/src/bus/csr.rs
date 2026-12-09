@@ -10,7 +10,7 @@
 use anyhow::{bail, Context, Result};
 use coset::{iana, CoseSign1Builder, HeaderBuilder, TaggedCborSerializable};
 use ed25519_dalek::{Verifier, VerifyingKey};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -71,7 +71,7 @@ impl DeviceCsr {
         meta: HashMap<String, String>,
     ) -> Result<Self> {
         let mut nonce = [0u8; 16];
-        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        rand::rng().fill_bytes(&mut nonce);
 
         let payload = CsrPayload {
             version: 1,

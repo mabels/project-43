@@ -15,7 +15,7 @@ use pgp::composed::{
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::types::{Password, VerifyingKey};
-use rand::thread_rng;
+use rand08::thread_rng;
 use std::io::{self, BufReader, Cursor, Read};
 use std::path::Path;
 

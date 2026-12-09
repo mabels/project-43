@@ -5,7 +5,7 @@
 
 use anyhow::{bail, Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
-use rand::RngCore as _;
+use rand::Rng as _;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
@@ -33,7 +33,7 @@ impl DeviceKey {
     /// Generate a fresh identity.
     pub fn generate(label: impl Into<String>) -> Self {
         let mut seed = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut seed);
+        rand::rng().fill_bytes(&mut seed);
         Self {
             label: label.into(),
             sign: SigningKey::from_bytes(&seed),

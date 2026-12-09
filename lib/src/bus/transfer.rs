@@ -24,7 +24,7 @@ use anyhow::{bail, Context, Result};
 use base64::Engine as _;
 use hkdf::Hkdf;
 use pgp::composed::{Deserializable, MessageBuilder, SignedSecretKey};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -140,7 +140,7 @@ fn encrypt_for_openpgp_fp(ks: &KeyStore, fingerprint: &str, plaintext: &[u8]) ->
         })
         .context("Selected OpenPGP key has no encryption subkey")?;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand08::thread_rng();
     let mut builder = MessageBuilder::from_bytes("", plaintext.to_vec())
         .seipd_v1(&mut rng, pgp::crypto::sym::SymmetricKeyAlgorithm::AES256);
     builder
@@ -251,7 +251,7 @@ pub fn build_transfer_package(
     let transfer_id = uuid::Uuid::new_v4().to_string();
     let expires_at = (unix_now()? as u64) + TRANSFER_TTL_SECS;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let (cek, cek_protector, wrapped_cek_b64, transfer_key_b64): (
         Zeroizing<[u8; 32]>,
         String,

@@ -85,6 +85,9 @@ typeshare       = "1"
 # rPGP — pure-Rust OpenPGP, replaces sequoia-openpgp.
 pgp  = { version = "0.21" }
 rand = "0.10"
+# rPGP 0.21 and aes-gcm 0.10 still consume rand_core 0.6 (rand 0.8), so keep
+# a 0.8 alias for the RNGs we hand to those crates.
+rand08 = { package = "rand", version = "0.8" }
 
 # pcsc feature: openpgp-card + rPGP card stack
 openpgp-card      = { version = "0.7",   optional = true }

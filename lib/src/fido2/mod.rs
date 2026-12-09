@@ -20,7 +20,7 @@ pub mod host;
 
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer as _, SigningKey};
-use rand::RngCore as _;
+use rand::Rng as _;
 use sha2::{Digest, Sha256};
 use ssh_key::public::{Ed25519PublicKey, SkEd25519};
 use ssh_key::{Algorithm, PublicKey, Signature};
@@ -45,10 +45,10 @@ impl SoftwareFido2 {
     /// alongside the seed so the handle survives a wallet round-trip.
     pub fn generate(application: impl Into<String>) -> Result<(Self, Vec<u8>)> {
         let mut seed = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut seed);
+        rand::rng().fill_bytes(&mut seed);
 
         let mut credential_id = vec![0u8; 32];
-        rand::thread_rng().fill_bytes(&mut credential_id);
+        rand::rng().fill_bytes(&mut credential_id);
 
         Ok((
             Self {

@@ -12,7 +12,7 @@ use ctap_hid_fido2::fidokey::GetAssertionArgsBuilder;
 use ctap_hid_fido2::public_key::PublicKeyType;
 use ctap_hid_fido2::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
 use ctap_hid_fido2::{Cfg, FidoKeyHid, HidParam};
-use rand::RngCore as _;
+use rand::Rng as _;
 use ssh_key::{Algorithm, PublicKey};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, OnceLock};
@@ -235,9 +235,9 @@ fn enroll_ssh_sk_inner(application: &str, label: &str, pin: Option<&str>) -> Res
     let (device_path, device) = open_selected(None)?;
 
     let mut user_id = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut user_id);
+    rand::rng().fill_bytes(&mut user_id);
     let mut challenge = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut challenge);
+    rand::rng().fill_bytes(&mut challenge);
 
     let user = PublicKeyCredentialUserEntity::new(Some(&user_id), Some(label), Some(label));
     let builder = MakeCredentialArgsBuilder::new(application, &challenge)

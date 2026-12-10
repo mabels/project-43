@@ -148,12 +148,15 @@ class AgentLogTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        entry.type,
+                        (entry.keyName != null && entry.keyName!.isNotEmpty)
+                            ? '${entry.type} (${keyLabel(entry.keyName!, entry.cardIdents)})'
+                            : entry.type,
                         style: const TextStyle(
                           fontSize: 12,
                           fontFamily: 'monospace',
                           fontWeight: FontWeight.w600,
                         ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                       if (entry.keyName != null &&
                           entry.keyName!.isNotEmpty) ...[

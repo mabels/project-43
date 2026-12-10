@@ -634,7 +634,8 @@ fn hardware_call_on_seized(pin: Option<&str>, command: u8, params: &[u8]) -> Res
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("YUBIKEY_NOT_CONNECTED: no seized FIDO2 device"))?;
 
-        let patched_params = patch_params_for_hardware(&seized.device, seized.cid, pin, command, params)?;
+        let patched_params =
+            patch_params_for_hardware(&seized.device, seized.cid, pin, command, params)?;
         let mut payload = Vec::with_capacity(1 + patched_params.len());
         payload.push(command);
         payload.extend_from_slice(&patched_params);
@@ -711,22 +712,29 @@ fn patch_params_for_hardware(
         }
     }
 
-    let has_pin_param = entries.iter().any(|(k, _)| cbor_int(k) == Some(pin_param_key));
+    let has_pin_param = entries
+        .iter()
+        .any(|(k, _)| cbor_int(k) == Some(pin_param_key));
     let allow_list_empty = command == 0x02
-        && !entries.iter().any(|(k, v)| {
-            cbor_int(k) == Some(3) && matches!(v, Value::Array(a) if !a.is_empty())
-        });
+        && !entries
+            .iter()
+            .any(|(k, v)| cbor_int(k) == Some(3) && matches!(v, Value::Array(a) if !a.is_empty()));
 
-    let needs_pin = !has_pin_param
-        && !up_false
-        && (command == 0x01 || uv_requested || allow_list_empty);
+    let needs_pin =
+        !has_pin_param && !up_false && (command == 0x01 || uv_requested || allow_list_empty);
 
     if needs_pin {
         if let Some(pin_str) = pin.filter(|p| !p.is_empty()) {
             let pin_token = get_pin_token_v1(device, cid, pin_str)?;
             let auth_param = hmac_sha256_16(&pin_token, &client_data_hash);
-            entries.push((Value::Integer((pin_param_key as i64).into()), Value::Bytes(auth_param)));
-            entries.push((Value::Integer((pin_proto_key as i64).into()), Value::Integer(1i64.into())));
+            entries.push((
+                Value::Integer((pin_param_key as i64).into()),
+                Value::Bytes(auth_param),
+            ));
+            entries.push((
+                Value::Integer((pin_proto_key as i64).into()),
+                Value::Integer(1i64.into()),
+            ));
         }
     }
 
@@ -744,11 +752,7 @@ fn cbor_int(v: &ciborium::value::Value) -> Option<i128> {
 
 /// Perform CTAP2 `authenticatorClientPIN` (0x06) PIN protocol v1 to obtain a
 /// `pinToken` from the authenticator.
-fn get_pin_token_v1(
-    device: &hidapi::HidDevice,
-    cid: u32,
-    pin: &str,
-) -> Result<Zeroizing<Vec<u8>>> {
+fn get_pin_token_v1(device: &hidapi::HidDevice, cid: u32, pin: &str) -> Result<Zeroizing<Vec<u8>>> {
     use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
     use ciborium::value::Value;
     use p256::elliptic_curve::sec1::ToEncodedPoint;
@@ -796,19 +800,29 @@ fn get_pin_token_v1(
     }
     let x = x_bytes.ok_or_else(|| anyhow::anyhow!("missing COSE x coordinate"))?;
     let y = y_bytes.ok_or_else(|| anyhow::anyhow!("missing COSE y coordinate"))?;
-    anyhow::ensure!(x.len() == 32 && y.len() == 32, "invalid P-256 coordinate length");
+    anyhow::ensure!(
+        x.len() == 32 && y.len() == 32,
+        "invalid P-256 coordinate length"
+    );
     let mut sec1 = Vec::with_capacity(65);
     sec1.push(0x04);
     sec1.extend_from_slice(&x);
     sec1.extend_from_slice(&y);
-    let auth_pk = p256::PublicKey::from_sec1_bytes(&sec1).context("parse authenticator P-256 key")?;
+    let auth_pk =
+        p256::PublicKey::from_sec1_bytes(&sec1).context("parse authenticator P-256 key")?;
 
     // 2. Ephemeral P-256 ECDH -> sharedSecret = SHA256(x)
     let platform_secret = p256::ecdh::EphemeralSecret::random(&mut rand08::rngs::OsRng);
     let platform_pk = platform_secret.public_key();
     let platform_point = platform_pk.to_encoded_point(false);
-    let plat_x = platform_point.x().ok_or_else(|| anyhow::anyhow!("platform x"))?.to_vec();
-    let plat_y = platform_point.y().ok_or_else(|| anyhow::anyhow!("platform y"))?.to_vec();
+    let plat_x = platform_point
+        .x()
+        .ok_or_else(|| anyhow::anyhow!("platform x"))?
+        .to_vec();
+    let plat_y = platform_point
+        .y()
+        .ok_or_else(|| anyhow::anyhow!("platform y"))?
+        .to_vec();
 
     let shared = platform_secret.diffie_hellman(&auth_pk);
     let shared_secret = Zeroizing::new(Sha256::digest(shared.raw_secret_bytes()).to_vec());
@@ -836,7 +850,10 @@ fn get_pin_token_v1(
             (Value::Integer(1i64.into()), Value::Integer(1i64.into())),
             (Value::Integer(2i64.into()), Value::Integer(5i64.into())),
             (Value::Integer(3i64.into()), platform_cose),
-            (Value::Integer(6i64.into()), Value::Bytes(pin_hash_enc.to_vec())),
+            (
+                Value::Integer(6i64.into()),
+                Value::Bytes(pin_hash_enc.to_vec()),
+            ),
         ]),
         &mut req2,
     )?;
@@ -893,7 +910,9 @@ fn ctaphid_init(device: &hidapi::HidDevice) -> Result<u32> {
     let mut asm = Assembler::new();
     let mut buf = [0u8; HID_PACKET_SIZE];
     for _ in 0..32 {
-        let n = device.read_timeout(&mut buf, 2000).context("CTAPHID_INIT read")?;
+        let n = device
+            .read_timeout(&mut buf, 2000)
+            .context("CTAPHID_INIT read")?;
         anyhow::ensure!(n >= HID_PACKET_SIZE, "CTAPHID_INIT timed out");
         let mut pkt = [0u8; HID_PACKET_SIZE];
         pkt.copy_from_slice(&buf[..HID_PACKET_SIZE]);
@@ -936,7 +955,9 @@ fn ctaphid_cbor(
         if std::time::Instant::now() >= deadline {
             bail!("CTAPHID_CBOR timed out waiting for YubiKey");
         }
-        let n = device.read_timeout(&mut buf, 500).context("CTAPHID_CBOR read")?;
+        let n = device
+            .read_timeout(&mut buf, 500)
+            .context("CTAPHID_CBOR read")?;
         if n == 0 {
             continue;
         }

@@ -80,6 +80,34 @@ class _AgentScreenState extends State<AgentScreen> {
   /// Card label for the current hardware-FIDO sign (shown in the HUD).
   String? _activeCardLabel;
 
+  /// Cache mapping SSH `SHA256:...` fingerprint → wallet key label.
+  final Map<String, String> _walletKeyNames = {};
+
+  Future<String?> _resolveWalletKeyName(String fp) async {
+    if (fp.isEmpty) return null;
+    final cached = _walletKeyNames[fp];
+    if (cached != null) return cached;
+    final masterHex = widget.walletMasterHex;
+    if (masterHex == null) return null;
+    try {
+      final entries = await walletListWithIds(masterHex: masterHex);
+      for (final e in entries) {
+        final detail = await walletGetCredential(
+          masterHex: masterHex,
+          chainName: e.chainName,
+        );
+        final label = e.label.isNotEmpty ? e.label : detail.label;
+        if (detail.displayId.isNotEmpty && label.isNotEmpty) {
+          _walletKeyNames[detail.displayId] = label;
+        }
+        if (detail.displayId == fp && label.isNotEmpty) {
+          return label;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Shows the "press the YubiKey button" prompt.
   ///
   /// Styled/positioned like the macOS Touch ID panel (compact card near the
@@ -682,6 +710,11 @@ class _AgentScreenState extends State<AgentScreen> {
         ? await getSshKeyDetails(fingerprint: fp)
         : null;
     if (!mounted) return;
+    final String? resolvedKeyName =
+        (details?.name != null && details!.name.isNotEmpty)
+            ? details.name
+            : await _resolveWalletKeyName(fp);
+    if (!mounted) return;
 
     // Notification.
     {
@@ -743,7 +776,7 @@ class _AgentScreenState extends State<AgentScreen> {
       requestId: event.requestId,
       description: event.description,
       fingerprint: fp,
-      keyName: details?.name,
+      keyName: resolvedKeyName,
       keyAlgo: details?.algo,
       cardIdents: details?.cardIdents ?? const [],
       // Responding = we will auto-sign right now.

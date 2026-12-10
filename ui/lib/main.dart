@@ -14,6 +14,7 @@ import 'src/screens/key_list_screen.dart';
 import 'src/screens/settings_screen.dart';
 import 'src/services/gate_key_service.dart';
 import 'src/services/notification_service.dart';
+import 'src/services/biometric_service.dart';
 import 'src/services/settings_service.dart';
 import 'src/services/telemetry_service.dart';
 import 'src/services/window_service.dart';
@@ -303,6 +304,7 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
 
   void _lockAll() {
     lockAll();
+    UserVerificationSession.clear('wallet locked');
     SettingsService.instance.invalidateCache();
     GateKeyService.instance.clearCache();
     _externalLockCtrl.add(null);
@@ -318,7 +320,17 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
   /// On success, also triggers the bus session unlock flow.
   /// Returns the master hex on success, null on cancel / error.
   Future<String?> _openUnlockDialog() async {
-    if (_unlocking) return null;
+    if (_unlocking) {
+      // A second caller (e.g. a passkey request) gets null here and treats it
+      // as "cancelled" — log it, it explains unexpected denials.
+      debugPrint(
+        '[p43::unlock] already in progress → returning null to caller',
+      );
+      return null;
+    }
+    debugPrint(
+      '[p43::unlock] wallet unlock requested (biometric first, then passphrase)',
+    );
     _unlocking = true;
     try {
       final masterHex = await GateKeyService.instance.unlock(
@@ -438,6 +450,10 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
             });
             // Automatically prompt for unlock (Touch ID / biometric first)
             // so the incoming request is unblocked without needing a manual click.
+            debugPrint(
+              '[p43::unlock] reason: bus message arrived while the session '
+              'is locked (SessionLockRequired)',
+            );
             _openUnlockDialog();
           }
         }
@@ -471,6 +487,10 @@ class _RootShellState extends State<_RootShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _wasBackground = true;
+      debugPrint(
+        '[p43::unlock] wallet LOCKED: app lifecycle → ${state.name} '
+        '(next passkey request will need an unlock)',
+      );
       _lockAll();
     } else if (state == AppLifecycleState.resumed) {
       _refreshLockState();

@@ -36,6 +36,13 @@ pub enum Message {
     #[serde(rename = "ssh.sign_response")]
     SshSignResponse(SshSignResponse),
 
+    // ── FIDO2 authenticator (CTAP2 over the bus) ───────────────────────────
+    #[serde(rename = "fido2.request")]
+    Fido2Request(Fido2Request),
+
+    #[serde(rename = "fido2.response")]
+    Fido2Response(Fido2Response),
+
     // ── Bus registration ───────────────────────────────────────────────────
     #[serde(rename = "bus.csr_request")]
     BusCsrRequest(BusCsrRequest),
@@ -69,6 +76,8 @@ impl Message {
             Self::SshListKeysResponse(_) => "ssh.list_keys_response",
             Self::SshSignRequest(_) => "ssh.sign_request",
             Self::SshSignResponse(_) => "ssh.sign_response",
+            Self::Fido2Request(_) => "fido2.request",
+            Self::Fido2Response(_) => "fido2.response",
             Self::BusCsrRequest(_) => "bus.csr_request",
             Self::BusCertResponse(_) => "bus.cert_response",
             Self::BusKeyTransferPackage(_) => "bus.key_transfer_package",
@@ -88,6 +97,8 @@ impl Message {
             Self::SshListKeysResponse(r) => Some(&r.request_id),
             Self::SshSignRequest(r) => Some(&r.request_id),
             Self::SshSignResponse(r) => Some(&r.request_id),
+            Self::Fido2Request(r) => Some(&r.request_id),
+            Self::Fido2Response(r) => Some(&r.request_id),
             Self::BusCsrRequest(r) => Some(&r.request_id),
             Self::BusCertResponse(r) => Some(&r.request_id),
             Self::BusKeyTransferPackage(r) => Some(&r.transfer_id),
@@ -174,6 +185,44 @@ pub struct SshSignResponse {
     /// SSH wire-format signature blob (raw bytes).
     #[serde(with = "serde_bytes")]
     pub signature: Vec<u8>,
+}
+
+// ── FIDO2 authenticator types ─────────────────────────────────────────────────
+
+/// Desktop → Phone/UI: one CTAP2 command relayed over the encrypted bus.
+///
+/// `command` is the CTAP2 command byte (`0x01` makeCredential, `0x02`
+/// getAssertion) and `params` the raw CBOR parameters. The UI decodes it, shows
+/// consent, runs the same `p43::fido2::ctap2` backend it uses locally, and
+/// answers with [`Fido2Response`].
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fido2Request {
+    pub request_id: String,
+    pub command: u8,
+    #[serde(with = "serde_bytes")]
+    pub params: Vec<u8>,
+    /// Shown on the phone's approval UI, e.g. `"passkey login on laptop"`.
+    pub description: String,
+    /// Live device snapshot collected at request time (same keys as sign-request meta).
+    #[serde(default)]
+    pub meta: HashMap<String, String>,
+    /// How long the agent waits for the answer. The UI must not act on the
+    /// request after this (the browser has given up). `0` = unknown.
+    #[serde(default)]
+    pub timeout_secs: u32,
+}
+
+/// Phone/UI → Desktop: the CTAP2 response (status byte + CBOR data).
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fido2Response {
+    pub request_id: String,
+    /// CTAP2 status byte (`0x00` = success).
+    pub status: u8,
+    /// CBOR response payload (empty on error status).
+    #[serde(with = "serde_bytes")]
+    pub data: Vec<u8>,
 }
 
 // ── Bus registration types ────────────────────────────────────────────────────

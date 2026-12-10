@@ -33,6 +33,8 @@ pub mod status {
     pub const UNSUPPORTED_ALGORITHM: u8 = 0x26;
     pub const OPERATION_DENIED: u8 = 0x27;
     pub const UNSUPPORTED_OPTION: u8 = 0x2B;
+    pub const CREDENTIAL_EXCLUDED: u8 = 0x19;
+    pub const KEEPALIVE_CANCEL: u8 = 0x2D;
     pub const NO_CREDENTIALS: u8 = 0x2E;
     pub const OTHER: u8 = 0x7F;
 }
@@ -46,11 +48,18 @@ pub trait CtapDevice {
     ///
     /// Implementations return either a CBOR response or a one-byte status.
     fn handle(&self, command: u8, params: &[u8]) -> Result<CtapResponse>;
+
+    /// Abort the operation currently in progress, if any (CTAPHID_CANCEL).
+    ///
+    /// Called from the transport while [`Self::handle`] may be blocked on
+    /// another thread. The blocked call should return
+    /// [`status::KEEPALIVE_CANCEL`]. Default: nothing to cancel.
+    fn cancel(&self) {}
 }
 
 /// Dispatch a CTAP2 request to a [`CtapDevice`], adding the command byte that
 /// the HID layer strips.
-pub fn dispatch(device: &impl CtapDevice, request: &[u8]) -> Result<CtapResponse> {
+pub fn dispatch(device: &(impl CtapDevice + ?Sized), request: &[u8]) -> Result<CtapResponse> {
     let (command, params) = request.split_first().context("empty CTAP2 request")?;
     device.handle(*command, params)
 }
@@ -81,7 +90,10 @@ impl GetInfoDevice {
         let options = Value::Map(vec![
             (Value::Text("rk".into()), Value::Bool(true)),
             (Value::Text("up".into()), Value::Bool(true)),
-            (Value::Text("uv".into()), Value::Bool(false)),
+            // Built-in UV: the UI verifies the user (Touch ID / wallet
+            // unlock) when a request asks for it. The UV flag is only set
+            // when that verification actually happened for the request.
+            (Value::Text("uv".into()), Value::Bool(true)),
             (Value::Text("clientPin".into()), Value::Bool(false)),
         ]);
 

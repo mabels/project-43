@@ -3,6 +3,10 @@ name = "p43-cli"
 version = "0.2.0"
 edition = "2021"
 
+[lib]
+name = "p43_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "p43"
 path = "src/main.rs"
@@ -34,3 +38,6 @@ tracing        = { version = "0.1", optional = true }
 hostname       = "0.4"
 chrono         = { version = "0.4", features = ["clock"] }
 libc           = "0.2"
+
+[build-dependencies]
+cc = "1"

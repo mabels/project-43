@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
@@ -73,6 +74,51 @@ class SavedCredential {
 /// Items are accessible only when the device is unlocked
 /// ([KeychainAccessibility.whenPasscodeSetThisDeviceOnly] on Apple,
 /// EncryptedSharedPreferences on Android).
+/// Process-wide user-verification session.
+///
+/// Any successful biometric or wallet unlock starts (or renews) it; screen
+/// lock / app background clears it ([clear]), and callers pass a maximum age
+/// after which the biometric must be renewed. While it is active, FIDO2
+/// requests that ask for user verification are satisfied without another
+/// prompt.
+class UserVerificationSession {
+  UserVerificationSession._();
+
+  static DateTime? _verifiedAt;
+
+  /// Record a successful verification. [source] is for the log only.
+  static void mark(String source) {
+    final renewed = _verifiedAt != null;
+    _verifiedAt = DateTime.now();
+    debugPrint(
+      '[p43::uv] session ${renewed ? 'renewed' : 'started'} by $source',
+    );
+  }
+
+  /// End the session (screen lock, app background, manual lock).
+  static void clear(String reason) {
+    if (_verifiedAt != null) {
+      debugPrint('[p43::uv] session cleared: $reason');
+    }
+    _verifiedAt = null;
+  }
+
+  /// Whether the session is active. [maxAge] `null` = until [clear].
+  static bool isActive(Duration? maxAge) {
+    final at = _verifiedAt;
+    if (at == null) return false;
+    return maxAge == null || DateTime.now().difference(at) < maxAge;
+  }
+
+  /// Human-readable age for logs.
+  static String describeAge() {
+    final at = _verifiedAt;
+    if (at == null) return 'none';
+    final d = DateTime.now().difference(at);
+    return d.inSeconds >= 120 ? '${d.inMinutes}min ago' : '${d.inSeconds}s ago';
+  }
+}
+
 class BiometricService {
   BiometricService._();
   static final BiometricService instance = BiometricService._();
@@ -199,6 +245,32 @@ class BiometricService {
 
   // ── Authentication ────────────────────────────────────────────────────────────
 
+  /// Verify the user (Touch ID / Face ID / fingerprint) without reading any
+  /// stored credential. Used for FIDO2 user verification (`uv=true`).
+  ///
+  /// Returns false when cancelled, failed, or biometrics are unavailable.
+  Future<bool> verifyUser({String reason = 'Verify it is you'}) async {
+    try {
+      final ok = await BiometricGate.run(() async {
+        if (Platform.isMacOS) {
+          const channel = MethodChannel('p43/native_touch_id');
+          return await channel.invokeMethod<bool>('authenticate', {
+                'reason': reason,
+              }) ??
+              false;
+        }
+        return await _auth.authenticate(
+          localizedReason: reason,
+          biometricOnly: true,
+        );
+      });
+      if (ok) UserVerificationSession.mark('biometric ($reason)');
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Prompt the user (Face ID / Touch ID / device PIN) and on success return
   /// the saved credential for [fingerprint].
   ///
@@ -226,6 +298,7 @@ class BiometricService {
         }
       });
       if (!ok) return null;
+      UserVerificationSession.mark('biometric ($reason)');
       final cred = await _storage.read(key: _credKey(fingerprint));
       if (cred == null) return null;
       final type = await _storage.read(key: _typeKey(fingerprint));

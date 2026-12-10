@@ -4,4 +4,6 @@
 #![recursion_limit = "256"]
 
 pub mod api;
+#[cfg(not(any(target_os = "ios", target_os = "android", target_os = "windows")))]
+mod cli_entry;
 mod frb_generated;

@@ -33,6 +33,9 @@ let package = Package(
             dependencies: [],
             linkerSettings: [
                 .linkedFramework("PCSC"),
+                // Virtual FIDO HID device (p43-cli's macos_hid shim).
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation"),
                 .unsafeFlags([
                     "-force_load",
                     rustLib,

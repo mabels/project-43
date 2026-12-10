@@ -8,7 +8,7 @@
 PRODUCT_NAME = p43
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.project43.p43
+PRODUCT_BUNDLE_IDENTIFIER = com.adviser.project-43
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.project43. All rights reserved.

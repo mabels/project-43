@@ -135,7 +135,10 @@ class GateKeyService {
             );
           }
         });
-        if (authenticated) return bio;
+        if (authenticated) {
+          UserVerificationSession.mark('wallet unlock (biometric)');
+          return bio;
+        }
         // Biometric declined / failed — fall through to passphrase.
       } catch (e) {
         // local_auth can throw if the app is not the key window (macOS) or
@@ -148,7 +151,9 @@ class GateKeyService {
     // Passphrase path.
     final passphrase = await passphraseProvider();
     if (passphrase == null) throw Exception('Passphrase not provided');
-    return rust.gateKeyVerify(passphrase: passphrase);
+    final master = await rust.gateKeyVerify(passphrase: passphrase);
+    UserVerificationSession.mark('wallet unlock (passphrase)');
+    return master;
   }
 
   /// Unlock with a passphrase directly (no biometric attempt).

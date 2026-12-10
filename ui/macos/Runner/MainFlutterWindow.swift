@@ -5,6 +5,7 @@ import LocalAuthenticationEmbeddedUI
 
 class TouchIdHudPanel: NSPanel {
   var onCancel: (() -> Void)?
+  var onApprove: (() -> Void)?
 
   override var canBecomeKey: Bool {
     return true
@@ -17,6 +18,12 @@ class TouchIdHudPanel: NSPanel {
   override func keyDown(with event: NSEvent) {
     if event.keyCode == 53 { // ESC key
       onCancel?()
+    } else if event.keyCode == 36 || event.keyCode == 76 { // Return / Enter
+      if let onApprove = onApprove {
+        onApprove()
+      } else {
+        super.keyDown(with: event)
+      }
     } else {
       super.keyDown(with: event)
     }
@@ -24,6 +31,10 @@ class TouchIdHudPanel: NSPanel {
 
   @objc func skipPressed(_ sender: Any?) {
     onCancel?()
+  }
+
+  @objc func approvePressed(_ sender: Any?) {
+    onApprove?()
   }
 }
 
@@ -53,6 +64,8 @@ class TouchPromptPanel: NSPanel {
 
 class MainFlutterWindow: NSWindow {
   private var currentAuthContext: LAContext?
+  /// Completion of the passkey prompt on screen, if any (see showFidoPrompt).
+  private var pendingFidoFinish: ((Bool) -> Void)?
   private var authPanel: TouchIdHudPanel?
   private var touchPanel: TouchIdHudPanel?
   /// Biometric HUD kept open after a successful unlock so the same panel can
@@ -131,6 +144,20 @@ class MainFlutterWindow: NSWindow {
       case "hideTouchPrompt":
         self.hideTouchPrompt()
         result(nil)
+
+      case "showFidoPrompt":
+        let args = call.arguments as? [String: Any]
+        let title = args?["title"] as? String ?? "Passkey request"
+        let description = args?["description"] as? String ?? ""
+        let rpId = args?["rpId"] as? String ?? ""
+        let deviceLabel = args?["deviceLabel"] as? String ?? ""
+        self.showFidoPrompt(
+          title: title,
+          description: description,
+          rpId: rpId,
+          deviceLabel: deviceLabel,
+          result: result
+        )
 
       case "authenticate":
         guard !self.isAuthenticating else {
@@ -312,6 +339,13 @@ class MainFlutterWindow: NSWindow {
   // MARK: - YubiKey touch prompt (native floating HUD, like Touch ID)
 
   private func hideTouchPrompt() {
+    // A passkey prompt being replaced or dismissed still owes Dart an answer;
+    // resolve it as denied so the request doesn't hang until the agent's
+    // timeout. Clear it first: `finish` calls back into this function.
+    if let pending = pendingFidoFinish {
+      pendingFidoFinish = nil
+      pending(false)
+    }
     touchPanel?.close()
     touchPanel = nil
     heldSignPanel?.close()
@@ -483,6 +517,179 @@ class MainFlutterWindow: NSWindow {
       self?.hideTouchPrompt()
       channel.invokeMethod("touchPromptSkipped", arguments: nil)
     }
+
+    self.touchPanel = panel
+    panel.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  // MARK: - Passkey (FIDO2) approval prompt (native floating HUD)
+
+  private func showFidoPrompt(
+    title: String,
+    description: String,
+    rpId: String,
+    deviceLabel: String,
+    result: @escaping FlutterResult
+  ) {
+    guard let screen = NSScreen.main ?? self.screen else {
+      result(false)
+      return
+    }
+
+    if self.previousFrontmostApp == nil,
+       let frontApp = NSWorkspace.shared.frontmostApplication,
+       frontApp.bundleIdentifier != Bundle.main.bundleIdentifier {
+      self.previousFrontmostApp = frontApp
+    }
+
+    hideTouchPrompt()
+
+    let cardWidth: CGFloat = 400
+    let cardHeight: CGFloat = 148
+    let originX = round(screen.visibleFrame.midX - (cardWidth / 2.0))
+    let originY = round(screen.visibleFrame.midY - (cardHeight / 2.0))
+    let rect = NSRect(x: originX, y: originY, width: cardWidth, height: cardHeight)
+
+    let panel = TouchIdHudPanel(
+      contentRect: rect,
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.isFloatingPanel = true
+    panel.level = .floating
+    panel.backgroundColor = .clear
+    panel.isOpaque = false
+    panel.hasShadow = true
+
+    let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: rect.size))
+    effect.material = .hudWindow
+    effect.state = .active
+    effect.wantsLayer = true
+    effect.layer?.cornerRadius = 18
+    effect.layer?.masksToBounds = true
+    effect.layer?.borderWidth = 0.5
+    effect.layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor
+    panel.contentView = effect
+
+    let iconView = NSImageView()
+    iconView.image = NSImage(named: NSImage.applicationIconName)
+      ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+    iconView.imageScaling = .scaleProportionallyUpOrDown
+    iconView.wantsLayer = true
+    iconView.layer?.cornerRadius = 9
+    iconView.layer?.masksToBounds = true
+    iconView.translatesAutoresizingMaskIntoConstraints = false
+    iconView.widthAnchor.constraint(equalToConstant: 38).isActive = true
+    iconView.heightAnchor.constraint(equalToConstant: 38).isActive = true
+
+    let titleLabel = NSTextField(labelWithString: title)
+    titleLabel.font = NSFont.systemFont(ofSize: 15, weight: .bold)
+    titleLabel.textColor = .labelColor
+
+    let descLabel = NSTextField(labelWithString: description)
+    descLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+    descLabel.textColor = .secondaryLabelColor
+    descLabel.lineBreakMode = .byTruncatingTail
+    descLabel.maximumNumberOfLines = 1
+
+    let textStack = NSStackView(views: [titleLabel, descLabel])
+    textStack.orientation = .vertical
+    textStack.alignment = .leading
+    textStack.spacing = 2
+    textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+    var metaParts: [String] = []
+    if !rpId.isEmpty { metaParts.append("RP: \(rpId)") }
+    if !deviceLabel.isEmpty { metaParts.append("From: \(deviceLabel)") }
+    if !metaParts.isEmpty {
+      let metaLabel = NSTextField(labelWithString: metaParts.joined(separator: "  ·  "))
+      metaLabel.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+      metaLabel.textColor = .tertiaryLabelColor
+      metaLabel.lineBreakMode = .byTruncatingMiddle
+      metaLabel.maximumNumberOfLines = 1
+      textStack.addArrangedSubview(metaLabel)
+    }
+
+    let glyphView = NSImageView()
+    if let symbol = NSImage(systemSymbolName: "person.badge.key.fill", accessibilityDescription: nil)
+      ?? NSImage(systemSymbolName: "key.fill", accessibilityDescription: nil) {
+      glyphView.image = symbol
+      glyphView.contentTintColor = .systemBlue
+    }
+    glyphView.translatesAutoresizingMaskIntoConstraints = false
+    glyphView.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    glyphView.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+    let topRow = NSStackView(views: [iconView, textStack, glyphView])
+    topRow.orientation = .horizontal
+    topRow.alignment = .centerY
+    topRow.spacing = 12
+
+    let spacer = NSView()
+    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+    let denyButton = NSButton(
+      title: "Deny",
+      target: panel,
+      action: #selector(TouchIdHudPanel.skipPressed(_:))
+    )
+    denyButton.bezelStyle = .rounded
+    denyButton.controlSize = .regular
+    denyButton.keyEquivalent = "\u{1b}"
+
+    let activateButton = NSButton(
+      title: "Activate",
+      target: panel,
+      action: #selector(TouchIdHudPanel.approvePressed(_:))
+    )
+    activateButton.bezelStyle = .rounded
+    activateButton.controlSize = .regular
+    activateButton.keyEquivalent = "\r"
+
+    let bottomRow = NSStackView(views: [spacer, denyButton, activateButton])
+    bottomRow.orientation = .horizontal
+    bottomRow.alignment = .centerY
+    bottomRow.spacing = 10
+
+    let mainStack = NSStackView(views: [topRow, bottomRow])
+    mainStack.orientation = .vertical
+    mainStack.alignment = .leading
+    mainStack.spacing = 18
+    mainStack.translatesAutoresizingMaskIntoConstraints = false
+    effect.addSubview(mainStack)
+
+    NSLayoutConstraint.activate([
+      mainStack.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 18),
+      mainStack.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -18),
+      mainStack.centerYAnchor.constraint(equalTo: effect.centerYAnchor),
+      topRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+      bottomRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+    ])
+
+    var finished = false
+    let finish: (Bool) -> Void = { [weak self] approved in
+      guard !finished else { return }
+      finished = true
+      self?.pendingFidoFinish = nil
+      self?.hideTouchPrompt()
+      if let prevApp = self?.previousFrontmostApp {
+        self?.previousFrontmostApp = nil
+        if #available(macOS 14.0, *) {
+          NSApp.yieldActivation(to: prevApp)
+          prevApp.activate()
+        } else {
+          prevApp.activate(options: .activateIgnoringOtherApps)
+        }
+      }
+      result(approved)
+    }
+
+    panel.onCancel = { finish(false) }
+    panel.onApprove = { finish(true) }
+    self.pendingFidoFinish = finish
 
     self.touchPanel = panel
     panel.makeKeyAndOrderFront(nil)

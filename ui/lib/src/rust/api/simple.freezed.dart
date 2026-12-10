@@ -92,12 +92,13 @@ extension AgentRequestPatterns on AgentRequest {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( AgentRequest_ListKeys value)?  listKeys,TResult Function( AgentRequest_Sign value)?  sign,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( AgentRequest_ListKeys value)?  listKeys,TResult Function( AgentRequest_Sign value)?  sign,TResult Function( AgentRequest_Fido value)?  fido,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case AgentRequest_ListKeys() when listKeys != null:
 return listKeys(_that);case AgentRequest_Sign() when sign != null:
-return sign(_that);case _:
+return sign(_that);case AgentRequest_Fido() when fido != null:
+return fido(_that);case _:
   return orElse();
 
 }
@@ -115,12 +116,13 @@ return sign(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( AgentRequest_ListKeys value)  listKeys,required TResult Function( AgentRequest_Sign value)  sign,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( AgentRequest_ListKeys value)  listKeys,required TResult Function( AgentRequest_Sign value)  sign,required TResult Function( AgentRequest_Fido value)  fido,}){
 final _that = this;
 switch (_that) {
 case AgentRequest_ListKeys():
 return listKeys(_that);case AgentRequest_Sign():
-return sign(_that);}
+return sign(_that);case AgentRequest_Fido():
+return fido(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -134,12 +136,13 @@ return sign(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( AgentRequest_ListKeys value)?  listKeys,TResult? Function( AgentRequest_Sign value)?  sign,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( AgentRequest_ListKeys value)?  listKeys,TResult? Function( AgentRequest_Sign value)?  sign,TResult? Function( AgentRequest_Fido value)?  fido,}){
 final _that = this;
 switch (_that) {
 case AgentRequest_ListKeys() when listKeys != null:
 return listKeys(_that);case AgentRequest_Sign() when sign != null:
-return sign(_that);case _:
+return sign(_that);case AgentRequest_Fido() when fido != null:
+return fido(_that);case _:
   return null;
 
 }
@@ -156,11 +159,12 @@ return sign(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String requestId)?  listKeys,TResult Function( String requestId,  String fingerprint,  String description,  String deviceLabel,  String deviceId,  Map<String, String> meta)?  sign,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String requestId)?  listKeys,TResult Function( String requestId,  String fingerprint,  String description,  String deviceLabel,  String deviceId,  Map<String, String> meta)?  sign,TResult Function( String requestId,  String action,  String rpId,  String userName,  String description,  bool silent,  bool uvRequested,  String deviceLabel,  String deviceId,  Map<String, String> meta)?  fido,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case AgentRequest_ListKeys() when listKeys != null:
 return listKeys(_that.requestId);case AgentRequest_Sign() when sign != null:
-return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabel,_that.deviceId,_that.meta);case _:
+return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabel,_that.deviceId,_that.meta);case AgentRequest_Fido() when fido != null:
+return fido(_that.requestId,_that.action,_that.rpId,_that.userName,_that.description,_that.silent,_that.uvRequested,_that.deviceLabel,_that.deviceId,_that.meta);case _:
   return orElse();
 
 }
@@ -178,11 +182,12 @@ return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabe
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String requestId)  listKeys,required TResult Function( String requestId,  String fingerprint,  String description,  String deviceLabel,  String deviceId,  Map<String, String> meta)  sign,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String requestId)  listKeys,required TResult Function( String requestId,  String fingerprint,  String description,  String deviceLabel,  String deviceId,  Map<String, String> meta)  sign,required TResult Function( String requestId,  String action,  String rpId,  String userName,  String description,  bool silent,  bool uvRequested,  String deviceLabel,  String deviceId,  Map<String, String> meta)  fido,}) {final _that = this;
 switch (_that) {
 case AgentRequest_ListKeys():
 return listKeys(_that.requestId);case AgentRequest_Sign():
-return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabel,_that.deviceId,_that.meta);}
+return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabel,_that.deviceId,_that.meta);case AgentRequest_Fido():
+return fido(_that.requestId,_that.action,_that.rpId,_that.userName,_that.description,_that.silent,_that.uvRequested,_that.deviceLabel,_that.deviceId,_that.meta);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -196,11 +201,12 @@ return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabe
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String requestId)?  listKeys,TResult? Function( String requestId,  String fingerprint,  String description,  String deviceLabel,  String deviceId,  Map<String, String> meta)?  sign,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String requestId)?  listKeys,TResult? Function( String requestId,  String fingerprint,  String description,  String deviceLabel,  String deviceId,  Map<String, String> meta)?  sign,TResult? Function( String requestId,  String action,  String rpId,  String userName,  String description,  bool silent,  bool uvRequested,  String deviceLabel,  String deviceId,  Map<String, String> meta)?  fido,}) {final _that = this;
 switch (_that) {
 case AgentRequest_ListKeys() when listKeys != null:
 return listKeys(_that.requestId);case AgentRequest_Sign() when sign != null:
-return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabel,_that.deviceId,_that.meta);case _:
+return sign(_that.requestId,_that.fingerprint,_that.description,_that.deviceLabel,_that.deviceId,_that.meta);case AgentRequest_Fido() when fido != null:
+return fido(_that.requestId,_that.action,_that.rpId,_that.userName,_that.description,_that.silent,_that.uvRequested,_that.deviceLabel,_that.deviceId,_that.meta);case _:
   return null;
 
 }
@@ -355,6 +361,106 @@ requestId: null == requestId ? _self.requestId : requestId // ignore: cast_nulla
 as String,fingerprint: null == fingerprint ? _self.fingerprint : fingerprint // ignore: cast_nullable_to_non_nullable
 as String,description: null == description ? _self.description : description // ignore: cast_nullable_to_non_nullable
 as String,deviceLabel: null == deviceLabel ? _self.deviceLabel : deviceLabel // ignore: cast_nullable_to_non_nullable
+as String,deviceId: null == deviceId ? _self.deviceId : deviceId // ignore: cast_nullable_to_non_nullable
+as String,meta: null == meta ? _self._meta : meta // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class AgentRequest_Fido extends AgentRequest {
+  const AgentRequest_Fido({required this.requestId, required this.action, required this.rpId, required this.userName, required this.description, required this.silent, required this.uvRequested, required this.deviceLabel, required this.deviceId, required  Map<String, String> meta}): _meta = meta,super._();
+  
+
+@override final  String requestId;
+/// "makeCredential" (register) or "getAssertion" (sign in).
+ final  String action;
+/// Relying-party id (e.g. "id.adviser.com").
+ final  String rpId;
+/// User name / display name, for makeCredential.
+ final  String userName;
+/// Human-friendly description shown on the approval tile.
+ final  String description;
+/// Silent `up=false` probe: answer without prompting (the result
+/// never claims user presence).
+ final  bool silent;
+/// The request asks for user verification: approve only after a
+/// fresh biometric / wallet unlock, and report it as `user_verified`.
+ final  bool uvRequested;
+ final  String deviceLabel;
+ final  String deviceId;
+ final  Map<String, String> _meta;
+ Map<String, String> get meta {
+  if (_meta is EqualUnmodifiableMapView) return _meta;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_meta);
+}
+
+
+/// Create a copy of AgentRequest
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$AgentRequest_FidoCopyWith<AgentRequest_Fido> get copyWith => _$AgentRequest_FidoCopyWithImpl<AgentRequest_Fido>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRequest_Fido&&(identical(other.requestId, requestId) || other.requestId == requestId)&&(identical(other.action, action) || other.action == action)&&(identical(other.rpId, rpId) || other.rpId == rpId)&&(identical(other.userName, userName) || other.userName == userName)&&(identical(other.description, description) || other.description == description)&&(identical(other.silent, silent) || other.silent == silent)&&(identical(other.uvRequested, uvRequested) || other.uvRequested == uvRequested)&&(identical(other.deviceLabel, deviceLabel) || other.deviceLabel == deviceLabel)&&(identical(other.deviceId, deviceId) || other.deviceId == deviceId)&&const DeepCollectionEquality().equals(other.meta, _meta));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,requestId,action,rpId,userName,description,silent,uvRequested,deviceLabel,deviceId,const DeepCollectionEquality().hash(_meta));
+}
+
+@override
+String toString() {
+    return 'AgentRequest.fido(requestId: $requestId, action: $action, rpId: $rpId, userName: $userName, description: $description, silent: $silent, uvRequested: $uvRequested, deviceLabel: $deviceLabel, deviceId: $deviceId, meta: $meta)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $AgentRequest_FidoCopyWith<$Res> implements $AgentRequestCopyWith<$Res> {
+  factory $AgentRequest_FidoCopyWith(AgentRequest_Fido value, $Res Function(AgentRequest_Fido) _then) = _$AgentRequest_FidoCopyWithImpl;
+@override @useResult
+$Res call({
+ String requestId, String action, String rpId, String userName, String description, bool silent, bool uvRequested, String deviceLabel, String deviceId, Map<String, String> meta
+});
+
+
+
+
+}
+/// @nodoc
+class _$AgentRequest_FidoCopyWithImpl<$Res>
+    implements $AgentRequest_FidoCopyWith<$Res> {
+  _$AgentRequest_FidoCopyWithImpl(this._self, this._then);
+
+  final AgentRequest_Fido _self;
+  final $Res Function(AgentRequest_Fido) _then;
+
+/// Create a copy of AgentRequest
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? requestId = null,Object? action = null,Object? rpId = null,Object? userName = null,Object? description = null,Object? silent = null,Object? uvRequested = null,Object? deviceLabel = null,Object? deviceId = null,Object? meta = null,}) {
+  return _then(AgentRequest_Fido(
+requestId: null == requestId ? _self.requestId : requestId // ignore: cast_nullable_to_non_nullable
+as String,action: null == action ? _self.action : action // ignore: cast_nullable_to_non_nullable
+as String,rpId: null == rpId ? _self.rpId : rpId // ignore: cast_nullable_to_non_nullable
+as String,userName: null == userName ? _self.userName : userName // ignore: cast_nullable_to_non_nullable
+as String,description: null == description ? _self.description : description // ignore: cast_nullable_to_non_nullable
+as String,silent: null == silent ? _self.silent : silent // ignore: cast_nullable_to_non_nullable
+as bool,uvRequested: null == uvRequested ? _self.uvRequested : uvRequested // ignore: cast_nullable_to_non_nullable
+as bool,deviceLabel: null == deviceLabel ? _self.deviceLabel : deviceLabel // ignore: cast_nullable_to_non_nullable
 as String,deviceId: null == deviceId ? _self.deviceId : deviceId // ignore: cast_nullable_to_non_nullable
 as String,meta: null == meta ? _self._meta : meta // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,

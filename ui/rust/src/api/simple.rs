@@ -152,6 +152,190 @@ fn pending_signs() -> &'static Mutex<HashMap<String, PendingSign>> {
     PENDING_SIGNS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Data held for an in-flight `fido2.request` (CTAP2 make/get relayed from the
+/// desktop's virtual authenticator). The raw CTAP2 command + params are kept
+/// here and only executed after the user approves in the app.
+struct PendingFido {
+    command: u8,
+    params: Vec<u8>,
+    sender_cert: Option<p43::bus::CertPayload>,
+    received_at: std::time::Instant,
+    /// After this the agent (and the browser) have given up on the request.
+    deadline: std::time::Instant,
+    preferred_backend: Option<String>,
+    /// Room the request arrived on (for approvals from the key sheet).
+    room_id: String,
+    action: String,
+    rp_id: String,
+    description: String,
+    silent: bool,
+    uv_requested: bool,
+}
+
+/// A passkey request still waiting for an answer.
+///
+/// Lets the key detail sheet finish a request that the agent screen left
+/// unanswered (e.g. it arrived while every FIDO key was disabled and the user
+/// enabled one afterwards).
+#[frb]
+#[derive(Clone)]
+pub struct FidoPendingRequest {
+    pub request_id: String,
+    pub room_id: String,
+    pub action: String,
+    pub rp_id: String,
+    pub description: String,
+    /// Approve only after a fresh user verification (Touch ID).
+    pub uv_requested: bool,
+}
+
+/// The oldest unexpired, user-facing (non-silent) passkey request, if any.
+#[frb]
+pub fn fido_pending_request() -> Option<FidoPendingRequest> {
+    let now = std::time::Instant::now();
+    let map = pending_fido().lock().ok()?;
+    map.iter()
+        .filter(|(_, p)| !p.silent && p.deadline > now)
+        .min_by_key(|(_, p)| p.received_at)
+        .map(|(id, p)| FidoPendingRequest {
+            request_id: id.clone(),
+            room_id: p.room_id.clone(),
+            action: p.action.clone(),
+            rp_id: p.rp_id.clone(),
+            description: p.description.clone(),
+            uv_requested: p.uv_requested,
+        })
+}
+
+static PENDING_FIDO: OnceLock<Mutex<HashMap<String, PendingFido>>> = OnceLock::new();
+
+fn pending_fido() -> &'static Mutex<HashMap<String, PendingFido>> {
+    PENDING_FIDO.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Fallback when the agent did not say how long it waits.
+const FIDO_DEFAULT_TIMEOUT_SECS: u64 = 120;
+
+/// Whether logins (`getAssertion`) require an explicit Activate press.
+#[frb]
+pub fn fido_login_requires_activation() -> bool {
+    p43::fido2::credential_store::login_requires_activation(&default_store_dir())
+}
+
+/// Persist the login-activation policy (default: press-free login).
+#[frb]
+pub fn fido_set_login_requires_activation(value: bool) -> anyhow::Result<()> {
+    p43::fido2::credential_store::set_login_requires_activation(&default_store_dir(), value)
+}
+
+/// Exclusively seize a connected physical FIDO2 authenticator (macOS) so
+/// browsers cannot talk to the real YubiKey directly and must go through p43.
+#[frb]
+pub async fn fido_seize_hardware(device_path: Option<String>) -> anyhow::Result<Option<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        tokio::task::spawn_blocking(move || p43::fido2::host::seize_hardware(device_path)).await?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = device_path;
+        Ok(None)
+    }
+}
+
+/// Release any exclusively seized physical FIDO2 authenticator.
+#[frb]
+pub async fn fido_release_hardware() -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        tokio::task::spawn_blocking(p43::fido2::host::release_hardware).await?;
+    }
+    Ok(())
+}
+
+/// Whether a physical FIDO2 authenticator is currently seized by p43.
+#[frb(sync)]
+pub fn fido_is_hardware_seized() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        p43::fido2::host::is_hardware_seized()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// What the approval tile needs to know about a relayed CTAP2 request.
+struct FidoRequestInfo {
+    action: String,
+    rp_id: String,
+    user_name: String,
+    description: String,
+    /// `getAssertion` with `up=false`: a silent probe, no prompt.
+    silent: bool,
+    /// The request asks for user verification (`uv=true`).
+    uv_requested: bool,
+}
+
+/// Decode a CTAP2 request far enough to describe it in the approval tile.
+fn describe_fido_request(command: u8, params: &[u8]) -> FidoRequestInfo {
+    use p43::fido2::ctap::command as ctap_cmd;
+    use p43::fido2::ctap2::{decode_get_assertion, decode_make_credential};
+    let info =
+        |action: &str, rp_id: String, user_name: String, description: String| FidoRequestInfo {
+            action: action.to_string(),
+            rp_id,
+            user_name,
+            description,
+            silent: false,
+            uv_requested: false,
+        };
+    match command {
+        ctap_cmd::MAKE_CREDENTIAL => match decode_make_credential(params) {
+            Ok(req) => FidoRequestInfo {
+                uv_requested: req.require_user_verification,
+                ..info(
+                    "makeCredential",
+                    req.rp.id.clone(),
+                    req.user.name.clone(),
+                    format!("Create passkey for {} ({})", req.rp.id, req.user.name),
+                )
+            },
+            Err(_) => info(
+                "makeCredential",
+                String::new(),
+                String::new(),
+                "Create a passkey".to_string(),
+            ),
+        },
+        ctap_cmd::GET_ASSERTION => match decode_get_assertion(params) {
+            Ok(req) => FidoRequestInfo {
+                silent: !req.user_presence,
+                uv_requested: req.user_verification,
+                ..info(
+                    "getAssertion",
+                    req.rp_id.clone(),
+                    String::new(),
+                    format!("Sign in to {}", req.rp_id),
+                )
+            },
+            Err(_) => info(
+                "getAssertion",
+                String::new(),
+                String::new(),
+                "Approve sign-in".to_string(),
+            ),
+        },
+        _ => info(
+            "fido2",
+            String::new(),
+            String::new(),
+            "FIDO2 request".to_string(),
+        ),
+    }
+}
+
 /// Serializes wallet-backed sign operations.
 ///
 /// Concurrent requests must not drive the wallet, the bus, and the single USB
@@ -774,6 +958,29 @@ pub enum AgentRequest {
         /// Stable device identifier from the sender's bus certificate (empty if unauthenticated).
         device_id: String,
         /// Live device snapshot collected at request time on the agent side.
+        meta: std::collections::HashMap<String, String>,
+    },
+    /// The desktop's virtual authenticator wants a WebAuthn/FIDO2 operation.
+    /// Approving this is the "touch" — the credential is created/used only
+    /// after the user confirms here.
+    Fido {
+        request_id: String,
+        /// "makeCredential" (register) or "getAssertion" (sign in).
+        action: String,
+        /// Relying-party id (e.g. "id.adviser.com").
+        rp_id: String,
+        /// User name / display name, for makeCredential.
+        user_name: String,
+        /// Human-friendly description shown on the approval tile.
+        description: String,
+        /// Silent `up=false` probe: answer without prompting (the result
+        /// never claims user presence).
+        silent: bool,
+        /// The request asks for user verification: approve only after a
+        /// fresh biometric / wallet unlock, and report it as `user_verified`.
+        uv_requested: bool,
+        device_label: String,
+        device_id: String,
         meta: std::collections::HashMap<String, String>,
     },
 }
@@ -1550,6 +1757,9 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
                             }
                             return p43::bus::DecryptResult::Skip;
                         }
+                        eprintln!(
+                            "[p43::ui] BusSecure received but the authority session is LOCKED — unlock Devices → Authority"
+                        );
                         return p43::bus::DecryptResult::Locked;
                     };
                     let auth_id = hex::encode(auth_key.fingerprint());
@@ -1568,6 +1778,9 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
                     }
                 },
                 move |locked_ext_msg| {
+                    eprintln!(
+                        "[p43::ui] queued a BusSecure message while locked; it will replay after unlock"
+                    );
                     // Buffer the raw BusSecure message (with its event_id) so
                     // it can be replayed through the external bus once unlocked.
                     if let Ok(mut queue) = locked_msg_queue().lock() {
@@ -1653,6 +1866,7 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
         // ── Internal bus dispatcher → AppMessage stream ───────────────────────
         let dispatcher_handle = {
             let sink_dispatch = sink.clone();
+            let dispatch_room_id = room_id.clone();
             let mut internal_rx = internal_tx.subscribe();
             let dispatch_req_map = std::sync::Arc::clone(&req_event_map);
             tokio::spawn(async move {
@@ -1736,6 +1950,69 @@ pub fn mx_listen_all(room_id: String, sink: StreamSink<AppMessage>) {
                                     request_id: r.request_id,
                                     fingerprint: r.fingerprint,
                                     description: r.description,
+                                    device_label: dev_label,
+                                    device_id: dev_id,
+                                    meta: r.meta,
+                                },
+                            })
+                        }
+                        p43::protocol::Message::Fido2Request(r) => {
+                            // Only certified devices may ask for passkey
+                            // operations: an unsealed request could come from
+                            // anyone in the room or on the local socket.
+                            let Some(cert) = sender_cert else {
+                                eprintln!(
+                                    "[p43::ui] fido  {} dropped: request was not sealed by a certified device",
+                                    r.request_id
+                                );
+                                continue;
+                            };
+                            let info = describe_fido_request(r.command, &r.params);
+                            let now = std::time::Instant::now();
+                            let timeout_secs = if r.timeout_secs > 0 {
+                                u64::from(r.timeout_secs)
+                            } else {
+                                FIDO_DEFAULT_TIMEOUT_SECS
+                            };
+                            eprintln!(
+                                "[p43::ui] fido  {} ({}{}) at {}",
+                                r.request_id,
+                                info.action,
+                                if info.silent { ", silent" } else { "" },
+                                chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ"),
+                            );
+                            let dev_label = cert.label.clone();
+                            let dev_id = cert.device_id.clone();
+                            if let Ok(mut map) = pending_fido().lock() {
+                                map.retain(|_, p| p.deadline > now);
+                                map.insert(
+                                    r.request_id.clone(),
+                                    PendingFido {
+                                        command: r.command,
+                                        params: r.params.clone(),
+                                        sender_cert: Some(cert),
+                                        received_at: now,
+                                        deadline: now
+                                            + std::time::Duration::from_secs(timeout_secs),
+                                        preferred_backend: preferred_backend.clone(),
+                                        room_id: dispatch_room_id.clone(),
+                                        action: info.action.clone(),
+                                        rp_id: info.rp_id.clone(),
+                                        description: info.description.clone(),
+                                        silent: info.silent,
+                                        uv_requested: info.uv_requested,
+                                    },
+                                );
+                            }
+                            Some(AppMessage::AgentEvent {
+                                event: AgentRequest::Fido {
+                                    request_id: r.request_id,
+                                    action: info.action,
+                                    rp_id: info.rp_id,
+                                    user_name: info.user_name,
+                                    description: info.description,
+                                    silent: info.silent,
+                                    uv_requested: info.uv_requested,
                                     device_label: dev_label,
                                     device_id: dev_id,
                                     meta: r.meta,
@@ -2862,6 +3139,135 @@ pub async fn mx_respond_sign(
     let response = p43::protocol::Message::SshSignResponse(p43::protocol::SshSignResponse {
         request_id,
         signature: sig,
+    });
+    send_via_bridge(
+        &room_id,
+        response,
+        pending.sender_cert,
+        pending.preferred_backend,
+    )
+    .await
+}
+
+/// Approve (or deny) a relayed FIDO2/WebAuthn request from the desktop's
+/// virtual authenticator.
+///
+/// This is the "touch": the CTAP2 operation only runs after `approved` is
+/// true. Denying returns CTAP2_ERR_OPERATION_DENIED (0x27) to the browser.
+///
+/// `master_hex` (the unlocked wallet key) is required when approving: it
+/// unseals the passkey store. `user_verified` must be true only if the user
+/// was verified (Touch ID / passphrase) for *this* request; it decides the UV
+/// flag. For silent (`up=false`) requests `approved` just means "answer".
+#[frb]
+#[cfg_attr(
+    feature = "telemetry",
+    tracing::instrument(skip(master_hex), fields(request_id, room_id))
+)]
+pub async fn mx_respond_fido(
+    room_id: String,
+    request_id: String,
+    approved: bool,
+    master_hex: Option<String>,
+    user_verified: bool,
+    backend_kind: Option<String>,
+    backend_fingerprint: Option<String>,
+) -> anyhow::Result<()> {
+    use p43::fido2::ctap::status;
+
+    let pending = pending_fido()
+        .lock()
+        .map_err(|e| anyhow::anyhow!("pending-fido lock poisoned: {e}"))?
+        .remove(&request_id)
+        .ok_or_else(|| {
+            anyhow::anyhow!("Unknown or already-handled fido request_id {request_id}")
+        })?;
+    eprintln!(
+        "[p43::ui] fido-res {} approved={} uv={} (+{} ms)",
+        request_id,
+        approved,
+        user_verified,
+        pending.received_at.elapsed().as_millis(),
+    );
+    // The agent has already answered the browser with a timeout; running the
+    // operation now would create a passkey nobody receives.
+    anyhow::ensure!(
+        std::time::Instant::now() < pending.deadline,
+        "passkey request {request_id} expired before it was answered"
+    );
+
+    let (status, data) = if approved {
+        let master_hex = master_hex
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("wallet is locked: cannot use passkeys"))?;
+        let root_key = zeroize::Zeroizing::new(master_key(master_hex)?);
+
+        // A `yubikey-fido` ref answers with the real key; otherwise the
+        // software (wallet-sealed) store answers.
+        #[cfg(target_os = "macos")]
+        let hardware: Option<(Option<String>, Option<String>)> =
+            if backend_kind.as_deref() == Some("yubikey-fido") {
+                let fp = backend_fingerprint
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!("yubikey-fido backend requires fingerprint"))?;
+                let wallet = open_wallet()?;
+                match wallet.get(fp, "yubikey-fido", root_key.as_slice())? {
+                    Some(p43::wallet::WalletPayload::YubikeyFido(r)) => {
+                        let pin = if r.pin.trim().is_empty() {
+                            None
+                        } else {
+                            Some(r.pin.clone())
+                        };
+                        Some((r.fido_path.clone(), pin))
+                    }
+                    _ => anyhow::bail!("yubikey-fido entry {fp} not found in wallet"),
+                }
+            } else {
+                None
+            };
+        #[cfg(not(target_os = "macos"))]
+        let hardware: Option<(Option<String>, Option<String>)> = None;
+
+        if let Some((device_path, pin)) = hardware {
+            let command = pending.command;
+            let params = pending.params.clone();
+            let response = tokio::task::spawn_blocking(move || {
+                p43::fido2::host::hardware_call(device_path, pin, command, params)
+            })
+            .await??;
+            response
+                .split_first()
+                .map(|(status, data)| (*status, data.to_vec()))
+                .unwrap_or((status::OTHER, Vec::new()))
+        } else {
+            let key = p43::fido2::credential_store::StoreKey::from_wallet_root(&root_key)?;
+            let path = p43::fido2::credential_store::credential_store_path(&default_store_dir());
+            let backend = p43::fido2::credential_store::LocalBackend::open(path, key)?
+                .with_presence(p43::fido2::credential_store::Presence {
+                    user_present: true,
+                    user_verified,
+                });
+            let device = p43::fido2::ctap2::Authenticator::new(backend);
+            let mut request = Vec::with_capacity(1 + pending.params.len());
+            request.push(pending.command);
+            request.extend_from_slice(&pending.params);
+            let response = p43::fido2::ctap::dispatch(&device, &request)?;
+            response
+                .split_first()
+                .map(|(status, data)| (*status, data.to_vec()))
+                .unwrap_or((status::OTHER, Vec::new()))
+        }
+    } else {
+        (status::OPERATION_DENIED, Vec::new())
+    };
+
+    let response = p43::protocol::Message::Fido2Response(p43::protocol::Fido2Response {
+        request_id,
+        status,
+        data,
     });
     send_via_bridge(
         &room_id,

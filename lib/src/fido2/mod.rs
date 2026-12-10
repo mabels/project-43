@@ -12,7 +12,9 @@
 //!
 //! [`PROTOCOL.u2f`]: https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.u2f
 
+pub mod credential_store;
 pub mod ctap;
+pub mod ctap2;
 pub mod hid;
 
 #[cfg(target_os = "macos")]

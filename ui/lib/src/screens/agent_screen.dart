@@ -273,6 +273,9 @@ class _AgentScreenState extends State<AgentScreen> {
     super.initState();
     _loadAgentRoom();
     _subscribeToStream();
+    if (Platform.isMacOS) {
+      fidoSeizeHardware().catchError((_) => null);
+    }
 
     // Native macOS touch panel: Skip / Escape closes it and reports back.
     _nativeTouchChannel.setMethodCallHandler((call) async {
@@ -290,6 +293,9 @@ class _AgentScreenState extends State<AgentScreen> {
   void dispose() {
     _agentSub?.cancel();
     _nativeTouchChannel.setMethodCallHandler(null);
+    if (Platform.isMacOS) {
+      fidoReleaseHardware().catchError((_) {});
+    }
     super.dispose();
   }
 
@@ -315,6 +321,8 @@ class _AgentScreenState extends State<AgentScreen> {
           // Fire-and-forget: sign events are serialised per fingerprint via
           // _fingerprintGate; different fingerprints process concurrently.
           _handleSignEvent(event);
+        } else if (event is AgentRequest_Fido) {
+          _handleFidoEvent(event);
         }
         if (_log.length > 50) _log.removeLast();
       },
@@ -353,6 +361,311 @@ class _AgentScreenState extends State<AgentScreen> {
       _updateStatus(requestId, RequestStatus.done);
     } catch (e) {
       _updateStatusWithError(requestId, e);
+    }
+  }
+
+  // ── FIDO2 / passkey handling ──────────────────────────────────────────────
+
+  /// How long a user verification (any biometric / wallet unlock) satisfies
+  /// FIDO2 `uv=true` requests: the credential-cache timeout setting
+  /// (`null` = until the wallet is locked). Screen lock always ends it.
+  Duration? get _uvSessionMaxAge {
+    final m = SettingsService.instance.settings.cacheTimeoutMinutes;
+    return (m == null || m <= 0) ? null : Duration(minutes: m);
+  }
+
+  String get _uvSessionLimit {
+    final max = _uvSessionMaxAge;
+    return max == null ? 'until lock' : '${max.inMinutes}min';
+  }
+
+  /// `[p43::fido] <id8> <action>: <msg>` — one line per decision, so the log
+  /// explains every biometric / passphrase / Activate prompt.
+  void _fidoLog(AgentRequest_Fido event, String msg) {
+    final id = event.requestId.length > 8
+        ? event.requestId.substring(0, 8)
+        : event.requestId;
+    final kind = event.silent ? '${event.action}(silent)' : event.action;
+    debugPrint('[p43::fido] $id $kind: $msg');
+  }
+
+  Future<bool> _hasDisabledOnlyFidoKeys(String masterHex) async {
+    try {
+      final entries = await walletListWithIds(masterHex: masterHex);
+      final fidoKeys = entries.where(
+        (e) => e.kind == 'fido2-key' || e.kind == 'yubikey-fido',
+      );
+      return fidoKeys.isNotEmpty && !fidoKeys.any((e) => e.enabled);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A desktop virtual authenticator wants to create a passkey or sign in.
+  ///
+  /// * Silent probes (`up=false`) are answered without a prompt; the result
+  ///   never claims user presence.
+  /// * Creating a passkey always asks; signing in asks only when the
+  ///   "ask before signing in" policy is on.
+  /// * When the request asks for user verification, the user must be
+  ///   verified for this request (wallet unlock or Touch ID); otherwise it is
+  ///   denied. Only then is the UV flag reported.
+  Future<void> _handleFidoEvent(AgentRequest_Fido event) async {
+    if (!mounted) return;
+
+    Future<void> respond({
+      required bool approved,
+      String? masterHex,
+      bool userVerified = false,
+    }) async {
+      final room = _agentRoom;
+      if (room == null) return;
+      String? backendKind;
+      String? backendFingerprint;
+      if (approved && masterHex != null) {
+        try {
+          final entries = await walletListWithIds(masterHex: masterHex);
+          final enabledSoft = entries.any(
+            (e) => e.kind == 'fido2-key' && e.enabled,
+          );
+          final enabledYk = entries.where(
+            (e) => e.kind == 'yubikey-fido' && e.enabled,
+          );
+          if (!enabledSoft && enabledYk.isNotEmpty) {
+            final yk = enabledYk.first;
+            const suffix = '-yubikey-fido';
+            if (yk.chainName.endsWith(suffix)) {
+              backendKind = 'yubikey-fido';
+              backendFingerprint = yk.chainName.substring(
+                0,
+                yk.chainName.length - suffix.length,
+              );
+            }
+          }
+        } catch (_) {}
+      }
+      await mxRespondFido(
+        roomId: room,
+        requestId: event.requestId,
+        approved: approved,
+        masterHex: masterHex,
+        userVerified: userVerified,
+        backendKind: backendKind,
+        backendFingerprint: backendFingerprint,
+      );
+    }
+
+    // If the wallet is already unlocked and all FIDO2 keys are disabled,
+    // silently ignore the message (no UI pop-up, no error, no bus response —
+    // another device on the bus may handle it).
+    String? masterHex = widget.walletMasterHex;
+    bool verifiedNow = false;
+    _fidoLog(
+      event,
+      'received rp=${event.rpId} from=${event.deviceLabel} '
+      'uvRequested=${event.uvRequested} '
+      'wallet=${masterHex == null ? 'LOCKED' : 'unlocked'} '
+      'uvSession=${UserVerificationSession.describeAge()} '
+      '(valid $_uvSessionLimit)',
+    );
+    if (masterHex != null) {
+      if (await _hasDisabledOnlyFidoKeys(masterHex)) {
+        _fidoLog(
+          event,
+          'all FIDO keys disabled → left pending (enable a key + Activate)',
+        );
+        return;
+      }
+      if (!mounted) return;
+    }
+
+    // Unlock the wallet (biometrics / passphrase) if it is currently locked.
+    // Unlocking for this request counts as user verification.
+    if (masterHex == null && widget.onWalletUnlock != null) {
+      _fidoLog(
+        event,
+        'PROMPT wallet unlock (biometric → passphrase): the wallet is locked '
+        'and its key is needed to unseal the passkey store'
+        '${event.silent ? ' (triggered by a silent probe)' : ''}',
+      );
+      WindowService.instance.bringToFront();
+      masterHex = await widget.onWalletUnlock!();
+      if (!mounted) return;
+      if (masterHex == null) {
+        _fidoLog(event, 'wallet unlock cancelled/failed → deny');
+        // User cancelled unlock — deny the passkey request.
+        try {
+          await respond(approved: false);
+        } catch (_) {}
+        return;
+      }
+      verifiedNow = true;
+      _fidoLog(
+        event,
+        'wallet unlocked → user verified (session valid $_uvSessionLimit)',
+      );
+      // Re-check after unlock: if all FIDO2 keys are disabled, silently ignore.
+      if (await _hasDisabledOnlyFidoKeys(masterHex)) {
+        _fidoLog(
+          event,
+          'all FIDO keys disabled → left pending (enable a key + Activate)',
+        );
+        return;
+      }
+      if (!mounted) return;
+    }
+
+    if (event.silent) {
+      // Probe (e.g. exclude-list check): no prompt, no log entry.
+      try {
+        await respond(approved: true, masterHex: masterHex);
+        _fidoLog(event, 'answered without prompt (UP=0)');
+      } catch (e) {
+        _fidoLog(event, 'probe failed: $e');
+      }
+      return;
+    }
+
+    if (!Platform.isMacOS) {
+      widget.onSignRequest?.call();
+      WindowService.instance.bringToFront();
+    }
+
+    setState(
+      () => _log.insert(
+        0,
+        RequestEntry(
+          type: 'fido2.${event.action}',
+          requestId: event.requestId,
+          description: event.description,
+          fingerprint: null,
+          status: RequestStatus.responding,
+          sourceLabel: event.deviceLabel,
+          sourceDeviceId: event.deviceId,
+          meta: event.meta,
+        ),
+      ),
+    );
+
+    NotificationService.instance.show(
+      title: 'Passkey request',
+      body: event.description,
+      stableId: event.requestId,
+      channelId: 'p43_fido_requests',
+      channelName: 'Passkey requests',
+      channelDescription: 'Notifications for incoming passkey requests',
+    );
+
+    // Determine whether this passkey request requires manual Activate/Approve
+    // or can complete automatically once the wallet is unlocked.
+    final bool requireManual =
+        event.action != 'getAssertion' || await fidoLoginRequiresActivation();
+    if (!mounted) return;
+    _fidoLog(
+      event,
+      requireManual
+          ? (event.action == 'getAssertion'
+                ? 'PROMPT Activate: "ask before signing in" is on'
+                : 'PROMPT Activate: creating a passkey always asks')
+          : 'no Activate prompt: automatic sign-in policy',
+    );
+
+    bool approved;
+    if (!requireManual) {
+      approved = true;
+    } else if (Platform.isMacOS) {
+      approved =
+          await _nativeTouchChannel.invokeMethod<bool>('showFidoPrompt', {
+            'title': 'Passkey request',
+            'description': event.description,
+            'rpId': event.rpId,
+            'deviceLabel': event.deviceLabel,
+          }) ??
+          false;
+      if (!mounted) return;
+    } else {
+      approved =
+          await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Passkey request'),
+              content: Text(
+                '${event.description}\n\n'
+                'RP: ${event.rpId}'
+                '${event.deviceLabel.isNotEmpty ? '\nFrom: ${event.deviceLabel}' : ''}',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Deny'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Activate'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!mounted) return;
+    }
+    if (requireManual) {
+      _fidoLog(event, 'Activate prompt → ${approved ? 'approved' : 'denied'}');
+    }
+
+    // User verification: required by the RP → reuse a verification from
+    // earlier in this ceremony (e.g. the unlock a silent probe triggered),
+    // otherwise verify now.
+    if (approved && event.uvRequested && !verifiedNow) {
+      verifiedNow = UserVerificationSession.isActive(_uvSessionMaxAge);
+      if (verifiedNow) {
+        _fidoLog(
+          event,
+          'uv requested → verification session active '
+          '(${UserVerificationSession.describeAge()}, valid $_uvSessionLimit), '
+          'no prompt',
+        );
+      } else {
+        _fidoLog(
+          event,
+          'PROMPT biometric (verifyUser): the site requested user '
+          'verification (uv=true) and there is no active verification session '
+          '(last ${UserVerificationSession.describeAge()}, valid $_uvSessionLimit)',
+        );
+        verifiedNow = await BiometricService.instance.verifyUser(
+          reason: event.description,
+        );
+        if (!mounted) return;
+        _fidoLog(
+          event,
+          'verifyUser → ${verifiedNow ? 'verified' : 'failed/cancelled → deny'}',
+        );
+      }
+      if (!verifiedNow) approved = false;
+    } else if (approved && event.uvRequested) {
+      _fidoLog(event, 'uv requested → satisfied by this request\'s unlock');
+    } else if (approved) {
+      _fidoLog(event, 'uv not requested → no verification needed');
+    }
+
+    try {
+      await respond(
+        approved: approved,
+        masterHex: masterHex,
+        userVerified: approved && verifiedNow,
+      );
+      _fidoLog(
+        event,
+        'responded approved=$approved userVerified=${approved && verifiedNow}',
+      );
+      _updateStatus(
+        event.requestId,
+        approved ? RequestStatus.done : RequestStatus.error,
+      );
+    } catch (e) {
+      _fidoLog(event, 'respond failed: $e');
+      _updateStatusWithError(event.requestId, e);
     }
   }
 

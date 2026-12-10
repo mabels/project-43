@@ -3758,6 +3758,7 @@ dependencies = [
 name = "p43"
 version = "0.2.0"
 dependencies = [
+ "aes 0.8.4",
  "aes-gcm",
  "anyhow",
  "argon2",
@@ -3765,6 +3766,7 @@ dependencies = [
  "base64 0.23.1",
  "card-backend",
  "card-backend-pcsc",
+ "cbc 0.1.2",
  "ciborium",
  "coset",
  "ctap-hid-fido2",
@@ -3773,6 +3775,7 @@ dependencies = [
  "hex",
  "hidapi",
  "hkdf",
+ "hmac 0.12.1",
  "hostname",
  "keepass",
  "matrix-sdk",
@@ -3814,6 +3817,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "cc",
  "chrono",
  "clap",
  "dirs",
@@ -4889,6 +4893,7 @@ dependencies = [
  "flutter_rust_bridge",
  "hex",
  "p43",
+ "p43-cli",
  "rpassword",
  "rusqlite",
  "serde_bytes",

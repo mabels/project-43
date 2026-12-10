@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:p43/src/rust/api/simple.dart' as rust;
+import '../../services/biometric_service.dart';
 import '../../services/settings_service.dart';
 
 /// Detail sheet for YubiKey reference and SSH key wallet entries.
@@ -32,11 +33,93 @@ class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
   bool _loading = true;
   String? _error;
   bool _removing = false;
+  bool _requireLoginActivate = false;
+  bool _activating = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadLoginPolicy();
+  }
+
+  Future<void> _loadLoginPolicy() async {
+    try {
+      final v = await rust.fidoLoginRequiresActivation();
+      if (mounted) setState(() => _requireLoginActivate = v);
+    } catch (_) {}
+  }
+
+  Future<void> _setLoginPolicy(bool value) async {
+    try {
+      await rust.fidoSetLoginRequiresActivation(value: value);
+      if (mounted) setState(() => _requireLoginActivate = value);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save setting: $e')));
+      }
+    }
+  }
+
+  /// Approve the oldest waiting passkey request — the "touch". Needed when a
+  /// request arrived while this key was disabled: the agent screen leaves it
+  /// unanswered, and enabling the key then pressing Activate completes it.
+  Future<void> _activate() async {
+    setState(() => _activating = true);
+    try {
+      final pending = await rust.fidoPendingRequest();
+      if (pending == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No passkey request is waiting')),
+          );
+        }
+        return;
+      }
+      var verified = false;
+      final cacheMin = SettingsService.instance.settings.cacheTimeoutMinutes;
+      final maxAge = (cacheMin == null || cacheMin <= 0)
+          ? null
+          : Duration(minutes: cacheMin);
+      if (pending.uvRequested && UserVerificationSession.isActive(maxAge)) {
+        verified = true;
+      } else if (pending.uvRequested) {
+        verified = await BiometricService.instance.verifyUser(
+          reason: pending.description,
+        );
+        if (!verified) throw 'verification failed or was cancelled';
+      }
+      if (widget.kind == 'yubikey-fido' &&
+          (_detail?.displayId == null || _detail!.displayId.isEmpty)) {
+        throw 'YubiKey fingerprint unavailable — reopen the key';
+      }
+      await rust.mxRespondFido(
+        roomId: pending.roomId,
+        requestId: pending.requestId,
+        approved: true,
+        masterHex: widget.walletMasterHex,
+        userVerified: verified,
+        backendKind: widget.kind,
+        backendFingerprint: widget.kind == 'yubikey-fido'
+            ? _detail?.displayId
+            : null,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Activated')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Activate failed: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _activating = false);
+    }
   }
 
   Future<void> _load() async {
@@ -242,12 +325,72 @@ class _CredentialDetailSheetState extends State<CredentialDetailSheet> {
                 : ListView(
                     controller: ctrl,
                     padding: const EdgeInsets.all(16),
-                    children: _buildContent(),
+                    children: [
+                      if (widget.kind == 'fido2-key' ||
+                          widget.kind == 'yubikey-fido')
+                        ..._fidoBackendSection(),
+                      ..._buildContent(),
+                    ],
                   ),
           ),
         ],
       ),
     );
+  }
+
+  List<Widget> _fidoBackendSection() {
+    return [
+      _SectionLabel('Passkey activation'),
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1C1C1E),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFF3A3A3C)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Press Activate to approve the current browser passkey request — like touching a YubiKey.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _activating ? null : _activate,
+                child: const Text('Activate'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Also ask before signing in (otherwise sign-in is automatic)',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93)),
+                  ),
+                ),
+                Switch(
+                  value: _requireLoginActivate,
+                  onChanged: _setLoginPolicy,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      if (widget.kind == 'yubikey-fido')
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'Hardware routing is active — the physical YubiKey is locked from direct browser access while p43 is running.',
+            style: TextStyle(fontSize: 11, color: Color(0xFF8E8E93)),
+          ),
+        ),
+      const SizedBox(height: 20),
+    ];
   }
 
   List<Widget> _buildContent() {

@@ -8,9 +8,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'simple.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `make_nfc_transmit_fn`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `nfc_bridge_cell`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `resolve_wallet_yubikey_pin`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_sign_lock`, `wallet_ssh_public_keys`, `yubikey_fido_sign`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InProcessAgentState`, `InProcessSession`, `NfcApduBridge`, `PendingListKeys`, `PendingSign`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `request_identities`, `sign`
+// These functions are ignored because they are not marked as `pub`: `agent_state`, `authority_session`, `collect_wallet_transfer_items`, `credential_cache`, `default_store_dir`, `describe_fido_request`, `ensure_registered_inprocess`, `external_tx_cell`, `forward`, `gate_key_dir`, `install_wallet_transfer_items`, `listener_stop_cell`, `locked_msg_queue`, `make_nfc_transmit_fn`, `master_key`, `mx_store_dir`, `mx_verify_slot`, `nfc_bridge_cell`, `open_gate_key_store`, `open_store`, `open_wallet`, `outbound_tx_cell`, `pending_fido`, `pending_list_keys`, `pending_signs`, `pending_transfers`, `resolve_secret`, `resolve_wallet_yubikey_pin`, `run_in_process_agent`, `send_via_bridge`, `signing_key_cache`, `subkeys_for`, `to_key_info`, `tokio_rt`, `unlock_authority`, `wallet_sign_lock`, `wallet_ssh_public_keys`, `yubikey_fido_sign`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `FidoRequestInfo`, `InProcessAgentState`, `InProcessSession`, `NfcApduBridge`, `PendingFido`, `PendingListKeys`, `PendingSign`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `request_identities`, `sign`
 
 /// Initialise tracing.
 ///
@@ -48,6 +48,33 @@ Future<void> setActiveTraceparent({required String traceparent}) => RustLib
 /// Call after every FRB call that was preceded by [setActiveTraceparent].
 Future<void> clearActiveTraceparent() =>
     RustLib.instance.api.crateApiSimpleClearActiveTraceparent();
+
+/// The oldest unexpired, user-facing (non-silent) passkey request, if any.
+Future<FidoPendingRequest?> fidoPendingRequest() =>
+    RustLib.instance.api.crateApiSimpleFidoPendingRequest();
+
+/// Whether logins (`getAssertion`) require an explicit Activate press.
+Future<bool> fidoLoginRequiresActivation() =>
+    RustLib.instance.api.crateApiSimpleFidoLoginRequiresActivation();
+
+/// Persist the login-activation policy (default: press-free login).
+Future<void> fidoSetLoginRequiresActivation({required bool value}) => RustLib
+    .instance
+    .api
+    .crateApiSimpleFidoSetLoginRequiresActivation(value: value);
+
+/// Exclusively seize a connected physical FIDO2 authenticator (macOS) so
+/// browsers cannot talk to the real YubiKey directly and must go through p43.
+Future<String?> fidoSeizeHardware({String? devicePath}) => RustLib.instance.api
+    .crateApiSimpleFidoSeizeHardware(devicePath: devicePath);
+
+/// Release any exclusively seized physical FIDO2 authenticator.
+Future<void> fidoReleaseHardware() =>
+    RustLib.instance.api.crateApiSimpleFidoReleaseHardware();
+
+/// Whether a physical FIDO2 authenticator is currently seized by p43.
+bool fidoIsHardwareSeized() =>
+    RustLib.instance.api.crateApiSimpleFidoIsHardwareSeized();
 
 /// Must be called once from Dart before any key operation.
 /// Pass `getApplicationSupportDirectory().path` (or equivalent).
@@ -679,6 +706,34 @@ Future<void> mxRespondSign({
   passphrase: passphrase,
 );
 
+/// Approve (or deny) a relayed FIDO2/WebAuthn request from the desktop's
+/// virtual authenticator.
+///
+/// This is the "touch": the CTAP2 operation only runs after `approved` is
+/// true. Denying returns CTAP2_ERR_OPERATION_DENIED (0x27) to the browser.
+///
+/// `master_hex` (the unlocked wallet key) is required when approving: it
+/// unseals the passkey store. `user_verified` must be true only if the user
+/// was verified (Touch ID / passphrase) for *this* request; it decides the UV
+/// flag. For silent (`up=false`) requests `approved` just means "answer".
+Future<void> mxRespondFido({
+  required String roomId,
+  required String requestId,
+  required bool approved,
+  String? masterHex,
+  required bool userVerified,
+  String? backendKind,
+  String? backendFingerprint,
+}) => RustLib.instance.api.crateApiSimpleMxRespondFido(
+  roomId: roomId,
+  requestId: requestId,
+  approved: approved,
+  masterHex: masterHex,
+  userVerified: userVerified,
+  backendKind: backendKind,
+  backendFingerprint: backendFingerprint,
+);
+
 /// Approve an `ssh.sign_request` for a card-backed key using the card's User PIN.
 ///
 /// The card's AUTH slot is used for signing (same slot the SSH agent uses).
@@ -1197,6 +1252,36 @@ sealed class AgentRequest with _$AgentRequest {
     /// Live device snapshot collected at request time on the agent side.
     required Map<String, String> meta,
   }) = AgentRequest_Sign;
+
+  /// The desktop's virtual authenticator wants a WebAuthn/FIDO2 operation.
+  /// Approving this is the "touch" — the credential is created/used only
+  /// after the user confirms here.
+  const factory AgentRequest.fido({
+    required String requestId,
+
+    /// "makeCredential" (register) or "getAssertion" (sign in).
+    required String action,
+
+    /// Relying-party id (e.g. "id.adviser.com").
+    required String rpId,
+
+    /// User name / display name, for makeCredential.
+    required String userName,
+
+    /// Human-friendly description shown on the approval tile.
+    required String description,
+
+    /// Silent `up=false` probe: answer without prompting (the result
+    /// never claims user presence).
+    required bool silent,
+
+    /// The request asks for user verification: approve only after a
+    /// fresh biometric / wallet unlock, and report it as `user_verified`.
+    required bool uvRequested,
+    required String deviceLabel,
+    required String deviceId,
+    required Map<String, String> meta,
+  }) = AgentRequest_Fido;
 }
 
 @freezed
@@ -1440,6 +1525,52 @@ class ConnectedCardInfo {
           cardholderName == other.cardholderName &&
           sigFingerprint == other.sigFingerprint &&
           authFingerprint == other.authFingerprint;
+}
+
+/// A passkey request still waiting for an answer.
+///
+/// Lets the key detail sheet finish a request that the agent screen left
+/// unanswered (e.g. it arrived while every FIDO key was disabled and the user
+/// enabled one afterwards).
+class FidoPendingRequest {
+  final String requestId;
+  final String roomId;
+  final String action;
+  final String rpId;
+  final String description;
+
+  /// Approve only after a fresh user verification (Touch ID).
+  final bool uvRequested;
+
+  const FidoPendingRequest({
+    required this.requestId,
+    required this.roomId,
+    required this.action,
+    required this.rpId,
+    required this.description,
+    required this.uvRequested,
+  });
+
+  @override
+  int get hashCode =>
+      requestId.hashCode ^
+      roomId.hashCode ^
+      action.hashCode ^
+      rpId.hashCode ^
+      description.hashCode ^
+      uvRequested.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FidoPendingRequest &&
+          runtimeType == other.runtimeType &&
+          requestId == other.requestId &&
+          roomId == other.roomId &&
+          action == other.action &&
+          rpId == other.rpId &&
+          description == other.description &&
+          uvRequested == other.uvRequested;
 }
 
 /// A gate-key created from a passphrase.

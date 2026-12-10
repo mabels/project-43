@@ -46,6 +46,9 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 p43           = { path = "../../lib", features = ["pcsc"] }
 ssh-agent-lib = "0.5"
+# The full CLI, linked in so the desktop app executable doubles as `p43`
+# (see src/cli_entry.rs and ui/macos/Runner/main.swift).
+p43-cli       = { path = "../../cli" }
 
 [features]
 telemetry = ["p43/telemetry"]

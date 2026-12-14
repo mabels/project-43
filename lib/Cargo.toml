@@ -141,7 +141,7 @@ opentelemetry-semantic-conventions = { version = "0.33", optional = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 ctap-hid-fido2 = "3.6"
 hidapi         = "2.6"
-aes            = "0.8"
+aes            = "0.9"
 cbc            = "0.1"
 hmac           = "0.12"
 
